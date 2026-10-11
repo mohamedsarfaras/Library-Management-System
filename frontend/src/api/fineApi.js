@@ -1,5 +1,3 @@
-// Real: POST /api/fines/borrow/:id, PUT /api/fines/:id/pay, PUT /api/fines/:id/waive,
-//       GET /api/fines/my, GET /api/fines
 import { mockFines } from '../mock/fines';
 import { mockBorrows } from '../mock/borrows';
 import { mockUsers } from '../mock/users';
@@ -50,6 +48,7 @@ export const fineApi = {
       status: 'PENDING',
       issuedDate: new Date().toISOString(),
       paidDate: null,
+      waiveRequested: false,
     };
     fines = [f, ...fines];
     return hydrate(f);
@@ -65,6 +64,7 @@ export const fineApi = {
       ...fines[idx],
       status: 'PAID',
       paidDate: new Date().toISOString(),
+      waiveRequested: false,
     };
     return hydrate(fines[idx]);
   },
@@ -75,7 +75,29 @@ export const fineApi = {
     if (idx === -1) throw new Error('Fine not found');
     if (fines[idx].status !== 'PENDING')
       throw new Error(`Fine is already ${fines[idx].status}`);
-    fines[idx] = { ...fines[idx], status: 'WAIVED' };
+    fines[idx] = {
+      ...fines[idx],
+      status: 'WAIVED',
+      waiveRequested: false,
+    };
+    return hydrate(fines[idx]);
+  },
+
+  async requestWaive(fineId) {
+    await delay();
+    const idx = fines.findIndex((f) => f.id === Number(fineId));
+    if (idx === -1) throw new Error('Fine not found');
+    if (fines[idx].status !== 'PENDING')
+      throw new Error('Can only request waive for pending fines');
+    fines[idx] = { ...fines[idx], waiveRequested: true };
+    return hydrate(fines[idx]);
+  },
+
+  async declineWaive(fineId) {
+    await delay();
+    const idx = fines.findIndex((f) => f.id === Number(fineId));
+    if (idx === -1) throw new Error('Fine not found');
+    fines[idx] = { ...fines[idx], waiveRequested: false };
     return hydrate(fines[idx]);
   },
 

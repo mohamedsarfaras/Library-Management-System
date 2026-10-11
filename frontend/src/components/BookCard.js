@@ -44,7 +44,7 @@ export default function BookCard({
 
         {actions && <div className="book-actions">{actions}</div>}
 
-        {onViewDetails && (
+        {onViewDetails && !actions && (
           <button
             className="btn-ghost book-details-btn"
             onClick={() => onViewDetails(book)}

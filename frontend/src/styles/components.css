@@ -903,6 +903,62 @@
   background: var(--color-surface-2);
 }
 
+/* ================= Book card action rows ================= */
+.book-action-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: var(--sp-2);
+  width: 100%;
+}
+
+.book-action-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.book-action-row > .btn-accent,
+.book-action-row > .book-action-icon {
+  flex: 1;
+  justify-content: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  font-size: var(--fs-xs);
+}
+
+.book-action-row > .book-action-icon {
+  padding: 5px 8px;
+  border: 1px solid var(--color-border);
+}
+
+.book-action-row-split {
+  justify-content: space-between;
+}
+
+.book-action-row-split > .book-action-icon {
+  flex: 1;
+  justify-content: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  font-size: var(--fs-xs);
+  border: 1px solid var(--color-border);
+}
+
+.book-action-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-xs);
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+}
+
 /* ================= Members table ================= */
 .table-responsive {
   width: 100%;
@@ -1269,4 +1325,57 @@
   .fine-grid {
     grid-template-columns: 1fr;
   }
+}
+
+.table-base td .d-flex.flex-column.gap-1 .btn-ghost {
+  padding: 2px 6px;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+/* ================= Pill filter ================= */
+.pill-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pill {
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.pill:hover {
+  background: var(--color-surface-2);
+  color: var(--color-text);
+}
+
+.pill-active {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: #fff;
+}
+
+/* ================= Waive request banner ================= */
+.waive-request-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  background: var(--color-info-soft);
+  color: var(--color-info);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+
+.waive-request-banner svg {
+  flex-shrink: 0;
 }

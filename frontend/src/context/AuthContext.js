@@ -4,9 +4,9 @@ import { STORAGE_KEYS } from '../utils/constants';
 const AuthContext = createContext(null);
 
 // Mock users — swap with real API later.
-// Passwords never persist; this lives in memory only.
 const MOCK_USERS = [
   {
+    id: 1,
     email: 'sarf@test.com',
     password: 'test123',
     role: 'ADMIN',
@@ -14,6 +14,7 @@ const MOCK_USERS = [
     token: 'mock-admin-token',
   },
   {
+    id: 2,
     email: 'user@test.com',
     password: 'user123',
     role: 'USER',
@@ -28,7 +29,6 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // Restore session on mount
   useEffect(() => {
     const stored = localStorage.getItem(STORAGE_KEYS.USER);
     if (stored) {
@@ -41,56 +41,42 @@ export function AuthProvider({ children }) {
     setLoading(false);
   }, []);
 
-  /**
-   * Async so we can swap in real API call without changing call sites.
-   * Resolves with { user } on success. Rejects with Error on failure.
-   */
   const login = async (email, password) => {
-    await delay(400); // simulate network
-
+    await delay(400);
     const normalized = String(email).trim().toLowerCase();
     const found = MOCK_USERS.find(
       (u) => u.email === normalized && u.password === password
     );
-
-    if (!found) {
-      throw new Error('Invalid email or password');
-    }
+    if (!found) throw new Error('Invalid email or password');
 
     const sessionUser = {
+      id: found.id,
       email: found.email,
       name: found.name,
       role: found.role,
       token: found.token,
     };
-
     localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(sessionUser));
     localStorage.setItem(STORAGE_KEYS.TOKEN, found.token);
     setUser(sessionUser);
     return { user: sessionUser };
   };
 
-  /**
-   * Stubbed — will hit backend POST /api/auth/register later.
-   * Always creates USER role (per backend rules).
-   */
   const register = async ({ name, email, password }) => {
     await delay(500);
-
     const normalized = String(email).trim().toLowerCase();
-
     if (MOCK_USERS.some((u) => u.email === normalized)) {
       throw new Error('An account with this email already exists');
     }
 
-    // Mock-only: pretend registration succeeded, auto-login as USER
+    // Mock-only: assign a fake new id
     const sessionUser = {
+      id: 999, // not in MOCK_USERS — fine for mock register flow
       email: normalized,
       name: name.trim(),
       role: 'USER',
       token: 'mock-new-user-token',
     };
-
     localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(sessionUser));
     localStorage.setItem(STORAGE_KEYS.TOKEN, sessionUser.token);
     setUser(sessionUser);

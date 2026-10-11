@@ -8,6 +8,9 @@ import {
   FiTag,
   FiAlertTriangle,
   FiXCircle,
+  FiBookOpen,
+  FiCheck,
+  FiEye,
 } from 'react-icons/fi';
 import {
   BookCard,
@@ -22,14 +25,16 @@ import {
   SearchBar,
   TrendingSection,
 } from '../../components';
-import { bookApi, reportApi } from '../../api';
+import { bookApi, borrowApi, reportApi } from '../../api';
 import { useNotifications } from '../../context/NotificationContext';
+import { useAuth } from '../../context/AuthContext';
 import { mockCategories } from '../../mock/books';
 
 const PAGE_SIZE = 6;
 
 export default function AdminBooks() {
   const { notify } = useNotifications();
+  const { user } = useAuth();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -39,7 +44,11 @@ export default function AdminBooks() {
   const [page, setPage] = useState(1);
   const [trending, setTrending] = useState([]);
 
-  // Global (all-books) stats for the rail
+  // Admin's own currently-borrowed book IDs
+  const [myBorrowedIds, setMyBorrowedIds] = useState(new Set());
+  const [borrowingId, setBorrowingId] = useState(null);
+
+  // Global stats for rail
   const [globalStats, setGlobalStats] = useState({
     total: 0,
     outOfStock: 0,
@@ -54,7 +63,7 @@ export default function AdminBooks() {
   const [sortBy, setSortBy] = useState('title');
   const [sortDir, setSortDir] = useState('asc');
 
-  // Modal state
+  // Modals
   const [detailsBook, setDetailsBook] = useState(null);
   const [editing, setEditing] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -87,47 +96,65 @@ export default function AdminBooks() {
 
   const fetchGlobalStats = async () => {
     try {
-      // Pull ALL books (no paging) to compute rail stats
       const all = await bookApi.getAll({ page: 1, size: 9999, sortBy: 'title', dir: 'asc' });
       const items = all.items || [];
       const outOfStock = items.filter((b) => b.availableQty === 0).length;
       const low = items.filter((b) => b.availableQty > 0 && b.availableQty <= 2).length;
       const authors = new Set(items.map((b) => b.author).filter(Boolean)).size;
       const categories = new Set(items.map((b) => b.category).filter(Boolean)).size;
-      setGlobalStats({
-        total: items.length,
-        outOfStock,
-        low,
-        authors,
-        categories,
-      });
-    } catch {
-      // best-effort
-    }
+      setGlobalStats({ total: items.length, outOfStock, low, authors, categories });
+    } catch {}
+  };
+
+  const fetchMyBorrowed = async () => {
+    if (!user?.id) return;
+    try {
+      const list = await borrowApi.my(user.id);
+      const activeIds = list
+        .filter((b) => b.status === 'BORROWED')
+        .map((b) => b.bookId);
+      setMyBorrowedIds(new Set(activeIds));
+    } catch {}
   };
 
   useEffect(() => {
     reportApi.mostBorrowed().then(setTrending).catch(() => {});
     fetchGlobalStats();
-  }, []);
+    fetchMyBorrowed();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
 
   useEffect(() => {
     fetchBooks();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, filters.category, filters.availability, sortBy, sortDir, page]);
 
-  // Refresh rail stats whenever catalog changes
-  useEffect(() => {
-    fetchGlobalStats();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formOpen, deleteTarget]);
-
-  // Reset to page 1 when filters change
   useEffect(() => {
     setPage(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, filters.category, filters.availability, sortBy, sortDir]);
 
+  // ---------- Borrow ----------
+  const handleBorrow = async (book) => {
+    if (!user?.id) {
+      notify('Please log in to borrow', 'error');
+      return;
+    }
+    setBorrowingId(book.id);
+    try {
+      await borrowApi.create(user.id, book.id);
+      notify(`You borrowed "${book.title}"`, 'success');
+      await fetchBooks();
+      await fetchMyBorrowed();
+      await fetchGlobalStats();
+    } catch (e) {
+      notify(e.message || 'Failed to borrow', 'error');
+    } finally {
+      setBorrowingId(null);
+    }
+  };
+
+  // ---------- CRUD ----------
   const openCreate = () => {
     setEditing(null);
     setFormOpen(true);
@@ -177,14 +204,77 @@ export default function AdminBooks() {
     return { outOfStock, low };
   }, [books]);
 
+  // ---------- Render ----------
+    const renderCardActions = (b) => {
+    const alreadyBorrowed = myBorrowedIds.has(b.id);
+    const outOfStock = b.availableQty === 0;
+    const canBorrow = !alreadyBorrowed && !outOfStock && b.active;
+
+    return (
+      <div className="book-action-rows">
+        {/* Row 1: Borrow · Details */}
+        <div className="book-action-row">
+          <button
+            className={`btn-accent ${!canBorrow ? 'btn-disabled' : ''}`}
+            onClick={() => canBorrow && handleBorrow(b)}
+            disabled={!canBorrow || borrowingId === b.id}
+            title={
+              alreadyBorrowed
+                ? "You're already borrowing this"
+                : outOfStock
+                ? 'Out of stock'
+                : 'Borrow this book'
+            }
+          >
+            {borrowingId === b.id ? (
+              'Borrowing...'
+            ) : alreadyBorrowed ? (
+              <>
+                <FiCheck size={14} /> Borrowed
+              </>
+            ) : (
+              <>
+                <FiBookOpen size={14} /> Borrow
+              </>
+            )}
+          </button>
+          <button
+            className="btn-ghost book-action-icon"
+            onClick={() => setDetailsBook(b)}
+            title="View details"
+          >
+            <FiEye size={14} /> Details
+          </button>
+        </div>
+
+        {/* Row 2: Edit · Delete */}
+        <div className="book-action-row book-action-row-split">
+          <button
+            className="btn-ghost book-action-icon"
+            onClick={() => openEdit(b)}
+            title="Edit"
+          >
+            <FiEdit2 size={14} /> Edit
+          </button>
+          <button
+            className="btn-ghost text-danger book-action-icon"
+            onClick={() => setDeleteTarget(b)}
+            title="Delete"
+          >
+            <FiTrash2 size={14} /> Delete
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="page-container">
-      {/* Page header */}
       <div className="d-flex align-items-start justify-content-between gap-3 mb-4 flex-wrap">
         <div>
           <h1 className="page-title">Books</h1>
           <p className="page-subtitle mb-0">
-            Manage the catalog — add, edit, or deactivate titles.
+            Manage the catalog, borrow for yourself, or lend to members.
           </p>
         </div>
         <button className="btn btn-primary" onClick={openCreate}>
@@ -192,14 +282,11 @@ export default function AdminBooks() {
         </button>
       </div>
 
-      {/* Trending — 4 full-width book cards */}
       <TrendingSection books={trending} onViewDetails={setDetailsBook} limit={4} />
 
-      {/* 80/20 split below */}
       <div className="layout-80-20">
         {/* LEFT 80% */}
         <div>
-          {/* Search + Filters */}
           <div className="card-base mb-4">
             <div className="mb-3">
               <SearchBar
@@ -232,7 +319,6 @@ export default function AdminBooks() {
             />
           </div>
 
-          {/* Grid / states */}
           {loading ? (
             <Loading label="Loading books..." />
           ) : error ? (
@@ -256,24 +342,7 @@ export default function AdminBooks() {
                     key={b.id}
                     book={b}
                     onViewDetails={setDetailsBook}
-                    actions={
-                      <>
-                        <button
-                          className="btn-ghost"
-                          onClick={() => openEdit(b)}
-                          title="Edit"
-                        >
-                          <FiEdit2 size={14} />
-                        </button>
-                        <button
-                          className="btn-ghost text-danger"
-                          onClick={() => setDeleteTarget(b)}
-                          title="Delete"
-                        >
-                          <FiTrash2 size={14} />
-                        </button>
-                      </>
-                    }
+                    actions={renderCardActions(b)}
                   />
                 ))}
               </div>
@@ -282,7 +351,7 @@ export default function AdminBooks() {
           )}
         </div>
 
-        {/* RIGHT 20% — dark rail */}
+        {/* RIGHT 20% */}
         <aside className="side-rail">
           <h4 className="chart-title">Current View</h4>
           <div className="quick-stat-row">
@@ -342,40 +411,84 @@ export default function AdminBooks() {
             </div>
           </div>
 
+          <h4 className="chart-title">Your Borrows</h4>
+          <div className="quick-stat-row">
+            <div className="quick-stat">
+              <span className="quick-stat-label">Active</span>
+              <span className="quick-stat-value">{myBorrowedIds.size}</span>
+            </div>
+          </div>
+
           <h4 className="chart-title">Actions</h4>
           <button className="btn btn-primary w-100" onClick={openCreate}>
             <FiPlus size={14} className="me-1" /> Add New Book
           </button>
           <p className="text-muted-sm mt-3 mb-0" style={{ fontSize: 'var(--fs-xs)' }}>
-            Use the edit icon on a card to modify. Use the trash icon to deactivate.
+            Click a book's <strong>Borrow</strong> button to check it out under your
+            own account. Use edit/trash to manage the catalog.
           </p>
         </aside>
       </div>
 
-      {/* Details modal */}
+      {/* Details modal — includes Borrow action for admin */}
       <BookDetails
         open={!!detailsBook}
         onClose={() => setDetailsBook(null)}
         book={detailsBook}
         actions={
-          <>
-            <button className="btn-ghost" onClick={() => setDetailsBook(null)}>
-              Close
-            </button>
-            <button
-              className="btn btn-primary"
-              onClick={() => {
-                openEdit(detailsBook);
-                setDetailsBook(null);
-              }}
-            >
-              <FiEdit2 size={14} className="me-1" /> Edit
-            </button>
-          </>
+          detailsBook ? (
+            <>
+              <button className="btn-ghost" onClick={() => setDetailsBook(null)}>
+                Close
+              </button>
+              <button
+                className="btn btn-primary"
+                onClick={() => {
+                  openEdit(detailsBook);
+                  setDetailsBook(null);
+                }}
+              >
+                <FiEdit2 size={14} className="me-1" /> Edit
+              </button>
+              {(() => {
+                const alreadyBorrowed = myBorrowedIds.has(detailsBook.id);
+                const outOfStock = detailsBook.availableQty === 0;
+                const canBorrow = !alreadyBorrowed && !outOfStock && detailsBook.active;
+                return (
+                  <button
+                    className="btn-accent"
+                    onClick={() => {
+                      if (canBorrow) {
+                        handleBorrow(detailsBook);
+                        setDetailsBook(null);
+                      }
+                    }}
+                    disabled={!canBorrow}
+                    title={
+                      alreadyBorrowed
+                        ? "You're already borrowing this"
+                        : outOfStock
+                        ? 'Out of stock'
+                        : 'Borrow this book'
+                    }
+                  >
+                    {alreadyBorrowed ? (
+                      <>
+                        <FiCheck size={14} className="me-1" /> Borrowed
+                      </>
+                    ) : (
+                      <>
+                        <FiBookOpen size={14} className="me-1" /> Borrow
+                      </>
+                    )}
+                  </button>
+                );
+              })()}
+            </>
+          ) : null
         }
       />
 
-      {/* Create / Edit modal */}
       <BookFormModal
         open={formOpen}
         onClose={() => {
@@ -388,7 +501,6 @@ export default function AdminBooks() {
         submitting={submitting}
       />
 
-      {/* Delete confirmation */}
       <ConfirmDialog
         open={!!deleteTarget}
         onClose={() => setDeleteTarget(null)}

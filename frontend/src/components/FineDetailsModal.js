@@ -1,10 +1,16 @@
 import Modal from './Modal';
 import { formatCurrency, formatDate } from '../utils/formatters';
-import { FiCheckCircle, FiSlash, FiClock } from 'react-icons/fi';
+import {
+  FiCheckCircle,
+  FiSlash,
+  FiClock,
+  FiEdit3,
+  FiX,
+} from 'react-icons/fi';
 
 const STATUS_META = {
   PENDING: { cls: 'badge-warning', label: 'Pending', Icon: FiClock },
-  PAID: { cls: 'badge-success', label: 'Paid', Icon: FiCheckCircle },
+  PAID: { cls: 'badge-muted', label: 'Paid', Icon: FiCheckCircle },
   WAIVED: { cls: 'badge-muted', label: 'Waived', Icon: FiSlash },
 };
 
@@ -14,6 +20,9 @@ export default function FineDetailsModal({
   fine,
   onPay,
   onWaive,
+  onRequestWaive,
+  onAcceptWaive,
+  onDeclineWaive,
   acting = false,
   isAdmin = false,
 }) {
@@ -22,6 +31,7 @@ export default function FineDetailsModal({
   const meta = STATUS_META[fine.status] || STATUS_META.PENDING;
   const StatusIcon = meta.Icon;
   const canAct = fine.status === 'PENDING';
+  const waiveRequested = fine.waiveRequested && fine.status === 'PENDING';
 
   return (
     <Modal
@@ -34,6 +44,7 @@ export default function FineDetailsModal({
           <button className="btn-ghost" onClick={onClose}>
             Close
           </button>
+
           {canAct && isAdmin && (
             <>
               <button
@@ -52,6 +63,26 @@ export default function FineDetailsModal({
               </button>
             </>
           )}
+
+          {canAct && !isAdmin && (
+            <>
+              <button
+                className="btn btn-outline-secondary"
+                onClick={() => onRequestWaive?.(fine)}
+                disabled={acting || waiveRequested}
+              >
+                <FiEdit3 size={14} className="me-1" />
+                {waiveRequested ? 'Waive requested' : 'Request waive'}
+              </button>
+              <button
+                className="btn btn-primary"
+                onClick={() => onPay?.(fine)}
+                disabled={acting}
+              >
+                <FiCheckCircle size={14} className="me-1" /> Pay
+              </button>
+            </>
+          )}
         </>
       }
     >
@@ -63,6 +94,31 @@ export default function FineDetailsModal({
             {meta.label}
           </span>
         </div>
+
+        {waiveRequested && (
+          <div className="waive-request-banner">
+            <FiEdit3 size={14} />
+            <span>User requested to be waived.</span>
+            {isAdmin && (
+              <div className="ms-auto d-flex gap-2">
+                <button
+                  className="btn-ghost text-success"
+                  onClick={() => onAcceptWaive?.(fine)}
+                  disabled={acting}
+                >
+                  <FiCheckCircle size={13} /> Accept
+                </button>
+                <button
+                  className="btn-ghost text-danger"
+                  onClick={() => onDeclineWaive?.(fine)}
+                  disabled={acting}
+                >
+                  <FiX size={13} /> Decline
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="fine-grid">
           <div>
