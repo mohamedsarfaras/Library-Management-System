@@ -69,6 +69,15 @@ export default function AdminMembers() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, statusFilter]);
 
+  // Refetch when the window regains focus so fine/borrow changes made on other
+  // pages are reflected without a hard reload.
+  useEffect(() => {
+    const onFocus = () => fetchMembers();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, statusFilter]);
+
   // Everyone appears in the members table (admins included).
   const sortedMembers = useMemo(() => {
     return [...members].sort((a, b) => a.id - b.id);

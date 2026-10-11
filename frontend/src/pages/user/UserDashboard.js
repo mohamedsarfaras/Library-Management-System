@@ -19,7 +19,7 @@ import {
   StatCard,
 } from '../../components';
 import { useAuth } from '../../context/AuthContext';
-import { borrowApi, fineApi, reportApi, wishlistApi } from '../../api';
+import { borrowApi, fineApi, wishlistApi } from '../../api';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 
 export default function UserDashboard() {
@@ -31,23 +31,20 @@ export default function UserDashboard() {
   const [borrows, setBorrows] = useState([]);
   const [fines, setFines] = useState([]);
   const [wishlist, setWishlist] = useState([]);
-  const [mostBorrowed, setMostBorrowed] = useState([]);
 
   const load = async () => {
     if (!user?.id) return;
     setLoading(true);
     setError('');
     try {
-      const [b, f, w, mb] = await Promise.all([
+      const [b, f, w] = await Promise.all([
         borrowApi.my(user.id),
         fineApi.my(user.id),
         wishlistApi.my(user.id),
-        reportApi.mostBorrowed(),
       ]);
       setBorrows(b);
       setFines(f);
       setWishlist(w);
-      setMostBorrowed(mb);
     } catch (e) {
       setError(e.message || 'Failed to load dashboard');
     } finally {
@@ -146,8 +143,30 @@ export default function UserDashboard() {
     return list.sort((a, b) => new Date(b.date) - new Date(a.date));
   }, [borrows, fines, wishlist]);
 
+  // Most borrowed by THIS user — group their own borrow records by book
+  const myMostBorrowed = useMemo(() => {
+    const counts = new Map();
+    borrows.forEach((b) => {
+      const id = b.book?.id ?? b.bookId;
+      const title = b.book?.title;
+      if (!id || !title) return;
+      const entry = counts.get(id) || {
+        bookId: id,
+        title,
+        author: b.book?.author,
+        borrowCount: 0,
+      };
+      entry.borrowCount += 1;
+      counts.set(id, entry);
+    });
+    return Array.from(counts.values())
+      .sort((a, b) => b.borrowCount - a.borrowCount)
+      .slice(0, 5);
+  }, [borrows]);
+
   if (loading) return <Loading label="Loading your dashboard..." />;
   if (error) return <ErrorState message={error} onRetry={load} />;
+
 
   return (
     <div className="page-container">
@@ -237,17 +256,27 @@ export default function UserDashboard() {
 
       {/* Reports row: Most Borrowed | Recent Activity */}
       <div className="dashboard-grid-2">
-        <ListCard title="Most Borrowed Books" subtitle="Top picks across the library">
-          {mostBorrowed.slice(0, 5).map((b, i) => (
-            <RankedListItem
-              key={b.bookId}
-              rank={i + 1}
-              title={b.title}
-              subtitle={b.author}
-              value={b.borrowCount}
-              valueLabel="borrows"
+        <ListCard
+          title="Your Most Borrowed"
+          subtitle="Books you return to"
+        >
+          {myMostBorrowed.length === 0 ? (
+            <EmptyState
+              title="No borrows yet"
+              message="Borrow a book to see your top picks."
             />
-          ))}
+          ) : (
+            myMostBorrowed.map((b, i) => (
+              <RankedListItem
+                key={b.bookId}
+                rank={i + 1}
+                title={b.title}
+                subtitle={b.author}
+                value={b.borrowCount}
+                valueLabel={b.borrowCount === 1 ? 'borrow' : 'borrows'}
+              />
+            ))
+          )}
         </ListCard>
 
         <ChartCard title="Recent Activity" subtitle="Your last 5 actions" height="auto">

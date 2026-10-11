@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   FiBook,
   FiUsers,
@@ -20,16 +20,15 @@ import {
   Legend,
 } from 'recharts';
 import {
-  StatCard,
+  ActivityFeed,
   ChartCard,
-  ListCard,
-  RankedListItem,
-  ActivityItem,
-  Loading,
   ErrorState,
-  EmptyState,
+  ListCard,
+  Loading,
+  RankedListItem,
+  StatCard,
 } from '../../components';
-import { reportApi, borrowApi } from '../../api';
+import { borrowApi, fineApi, reportApi } from '../../api';
 import { formatCurrency } from '../../utils/formatters';
 
 const PIE_COLORS = ['#4f46e5', '#0d9488', '#f59e0b', '#ef4444', '#0284c7', '#8b5cf6'];
@@ -41,7 +40,8 @@ export default function AdminDashboard() {
   const [monthly, setMonthly] = useState([]);
   const [categories, setCategories] = useState([]);
   const [mostBorrowed, setMostBorrowed] = useState([]);
-  const [activity, setActivity] = useState([]);
+  const [borrows, setBorrows] = useState([]);
+  const [fines, setFines] = useState([]);
   const [overdueStats, setOverdueStats] = useState(null);
   const [fineStats, setFineStats] = useState(null);
 
@@ -49,12 +49,13 @@ export default function AdminDashboard() {
     setLoading(true);
     setError('');
     try {
-      const [s, m, c, mb, all, os, fs] = await Promise.all([
+      const [s, m, c, mb, allBorrows, allFines, os, fs] = await Promise.all([
         reportApi.dashboard(),
         reportApi.monthlyBorrowing(),
         reportApi.categories(),
         reportApi.mostBorrowed(),
         borrowApi.all(),
+        fineApi.all(),
         reportApi.overdueStats(),
         reportApi.fines(),
       ]);
@@ -62,7 +63,8 @@ export default function AdminDashboard() {
       setMonthly(m);
       setCategories(c);
       setMostBorrowed(mb);
-      setActivity(all.slice(0, 6));
+      setBorrows(allBorrows);
+      setFines(allFines);
       setOverdueStats(os);
       setFineStats(fs);
     } catch (e) {
@@ -75,6 +77,65 @@ export default function AdminDashboard() {
   useEffect(() => {
     load();
   }, []);
+
+  // Build a combined admin activity feed from borrows + fines.
+  // Real backend would expose an audit-log endpoint for admin actions like
+  // "Created book", "Deactivated member", etc. For now we derive from data.
+  const activities = useMemo(() => {
+    const list = [];
+
+    borrows.slice(0, 20).forEach((b) => {
+      list.push({
+        type: 'borrow',
+        title: b.book?.title,
+        subtitle: `${b.user?.name || 'Member'} borrowed`,
+        date: b.borrowDate,
+      });
+      if (b.status === 'RETURNED' && b.returnDate) {
+        list.push({
+          type: 'return',
+          title: b.book?.title,
+          subtitle: `Returned by ${b.user?.name || 'member'}`,
+          date: b.returnDate,
+        });
+      }
+    });
+
+    fines.slice(0, 20).forEach((f) => {
+      list.push({
+        type: 'fine_issued',
+        title: f.book?.title,
+        subtitle: `Fine issued to ${f.user?.name || 'member'} · ${formatCurrency(f.amount)}`,
+        date: f.issuedDate,
+      });
+      if (f.status === 'PAID' && f.paidDate) {
+        list.push({
+          type: 'fine_paid',
+          title: f.book?.title,
+          subtitle: `${f.user?.name || 'Member'} paid ${formatCurrency(f.amount)}`,
+          date: f.paidDate,
+        });
+      }
+      if (f.status === 'WAIVED') {
+        list.push({
+          type: 'fine_waived',
+          title: f.book?.title,
+          subtitle: `Waived for ${f.user?.name || 'member'}`,
+          date: f.issuedDate,
+        });
+      }
+      if (f.waiveRequested) {
+        list.push({
+          type: 'waive_request',
+          title: f.book?.title,
+          subtitle: `${f.user?.name || 'Member'} requested waive`,
+          date: f.issuedDate,
+        });
+      }
+    });
+
+    return list.sort((a, b) => new Date(b.date) - new Date(a.date));
+  }, [borrows, fines]);
 
   if (loading) return <Loading label="Loading dashboard..." />;
   if (error) return <ErrorState message={error} onRetry={load} />;
@@ -106,10 +167,7 @@ export default function AdminDashboard() {
               <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" vertical={false} />
               <XAxis dataKey="month" stroke="var(--color-text-muted)" fontSize={12} tickLine={false} axisLine={false} />
               <YAxis stroke="var(--color-text-muted)" fontSize={12} tickLine={false} axisLine={false} />
-              <Tooltip
-                contentStyle={{ borderRadius: 8, border: '1px solid var(--color-border)', fontSize: 12 }}
-                cursor={{ fill: 'var(--color-surface-2)' }}
-              />
+              <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid var(--color-border)', fontSize: 12 }} cursor={{ fill: 'var(--color-surface-2)' }} />
               <Bar dataKey="count" fill="var(--color-primary)" radius={[6, 6, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
@@ -139,32 +197,24 @@ export default function AdminDashboard() {
         </ChartCard>
       </div>
 
-      {/* Lists row */}
+      {/* Most Borrowed + Activity */}
       <div className="dashboard-grid-2 mb-4">
         <ListCard title="Most Borrowed" subtitle="Top 5 this season">
-          {mostBorrowed.length === 0 ? (
-            <EmptyState title="No data" />
-          ) : (
-            mostBorrowed.slice(0, 5).map((b, i) => (
-              <RankedListItem
-                key={b.bookId}
-                rank={i + 1}
-                title={b.title}
-                subtitle={b.author}
-                value={b.borrowCount}
-                valueLabel="borrows"
-              />
-            ))
-          )}
+          {mostBorrowed.slice(0, 5).map((b, i) => (
+            <RankedListItem
+              key={b.bookId}
+              rank={i + 1}
+              title={b.title}
+              subtitle={b.author}
+              value={b.borrowCount}
+              valueLabel="borrows"
+            />
+          ))}
         </ListCard>
 
-        <ListCard title="Recent Activity" subtitle="Latest borrows across the library">
-          {activity.length === 0 ? (
-            <EmptyState title="No activity yet" />
-          ) : (
-            activity.map((b) => <ActivityItem key={b.id} borrow={b} />)
-          )}
-        </ListCard>
+        <ChartCard title="Recent Activity" subtitle="Library-wide actions" height="auto">
+          <ActivityFeed activities={activities} limit={6} />
+        </ChartCard>
       </div>
 
       {/* Stats strip */}

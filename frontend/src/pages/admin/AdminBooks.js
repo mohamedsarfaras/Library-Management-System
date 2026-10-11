@@ -11,6 +11,8 @@ import {
   FiBookOpen,
   FiCheck,
   FiEye,
+  FiCornerUpLeft,
+  FiHeart,
 } from 'react-icons/fi';
 import {
   BookCard,
@@ -24,17 +26,21 @@ import {
   Pagination,
   SearchBar,
   TrendingSection,
+  WishlistTable,
 } from '../../components';
 import { bookApi, borrowApi, reportApi } from '../../api';
 import { useNotifications } from '../../context/NotificationContext';
 import { useAuth } from '../../context/AuthContext';
+import { useWishlist } from '../../context/WishlistContext';
 import { mockCategories } from '../../mock/books';
+import { formatDate, isOverdue } from '../../utils/formatters';
 
 const PAGE_SIZE = 6;
 
 export default function AdminBooks() {
   const { notify } = useNotifications();
   const { user } = useAuth();
+  const { has: hasInWishlist, toggle: toggleWishlist, wishlistIds } = useWishlist();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -44,11 +50,18 @@ export default function AdminBooks() {
   const [page, setPage] = useState(1);
   const [trending, setTrending] = useState([]);
 
-  // Admin's own currently-borrowed book IDs
-  const [myBorrowedIds, setMyBorrowedIds] = useState(new Set());
+  // Admin's own borrowing + wishlist
+  const [myBorrows, setMyBorrows] = useState([]);
   const [borrowingId, setBorrowingId] = useState(null);
+  const [wishlistingId, setWishlistingId] = useState(null);
 
-  // Global stats for rail
+  // Extra tabs
+  const [activeTab, setActiveTab] = useState('browse'); // browse | current | wishlist | history
+  const [detailsBook, setDetailsBook] = useState(null);
+  const [returnTarget, setReturnTarget] = useState(null);
+  const [returning, setReturning] = useState(false);
+
+  // Global stats
   const [globalStats, setGlobalStats] = useState({
     total: 0,
     outOfStock: 0,
@@ -63,8 +76,7 @@ export default function AdminBooks() {
   const [sortBy, setSortBy] = useState('title');
   const [sortDir, setSortDir] = useState('asc');
 
-  // Modals
-  const [detailsBook, setDetailsBook] = useState(null);
+  // CRUD modals
   const [editing, setEditing] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -106,21 +118,18 @@ export default function AdminBooks() {
     } catch {}
   };
 
-  const fetchMyBorrowed = async () => {
+  const fetchMyBorrows = async () => {
     if (!user?.id) return;
     try {
       const list = await borrowApi.my(user.id);
-      const activeIds = list
-        .filter((b) => b.status === 'BORROWED')
-        .map((b) => b.bookId);
-      setMyBorrowedIds(new Set(activeIds));
+      setMyBorrows(list);
     } catch {}
   };
 
   useEffect(() => {
     reportApi.mostBorrowed().then(setTrending).catch(() => {});
     fetchGlobalStats();
-    fetchMyBorrowed();
+    fetchMyBorrows();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
@@ -134,19 +143,34 @@ export default function AdminBooks() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, filters.category, filters.availability, sortBy, sortDir]);
 
-  // ---------- Borrow ----------
+  // ---- My borrows derived ----
+  const myActiveBorrows = useMemo(
+    () =>
+      myBorrows
+        .filter((b) => b.status === 'BORROWED')
+        .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate)),
+    [myBorrows]
+  );
+  const myHistory = useMemo(
+    () =>
+      myBorrows
+        .filter((b) => b.status === 'RETURNED')
+        .sort((a, b) => new Date(b.returnDate) - new Date(a.returnDate)),
+    [myBorrows]
+  );
+  const myBorrowedIds = useMemo(
+    () => new Set(myActiveBorrows.map((b) => b.bookId)),
+    [myActiveBorrows]
+  );
+
+  // ---- Actions ----
   const handleBorrow = async (book) => {
-    if (!user?.id) {
-      notify('Please log in to borrow', 'error');
-      return;
-    }
+    if (!user?.id) return;
     setBorrowingId(book.id);
     try {
       await borrowApi.create(user.id, book.id);
       notify(`You borrowed "${book.title}"`, 'success');
-      await fetchBooks();
-      await fetchMyBorrowed();
-      await fetchGlobalStats();
+      await Promise.all([fetchBooks(), fetchMyBorrows(), fetchGlobalStats()]);
     } catch (e) {
       notify(e.message || 'Failed to borrow', 'error');
     } finally {
@@ -154,7 +178,39 @@ export default function AdminBooks() {
     }
   };
 
-  // ---------- CRUD ----------
+  const handleWishlistToggle = async (book) => {
+    if (!user?.id) return;
+    setWishlistingId(book.id);
+    try {
+      const { action } = await toggleWishlist(book.id);
+      notify(
+        action === 'added'
+          ? `Added "${book.title}" to wishlist`
+          : `Removed "${book.title}" from wishlist`,
+        action === 'added' ? 'success' : 'info'
+      );
+    } catch (e) {
+      notify(e.message || 'Wishlist update failed', 'error');
+    } finally {
+      setWishlistingId(null);
+    }
+  };
+
+  const handleReturnConfirm = async () => {
+    if (!returnTarget) return;
+    setReturning(true);
+    try {
+      await borrowApi.return(returnTarget.id);
+      notify(`"${returnTarget.book?.title}" returned`, 'success');
+      setReturnTarget(null);
+      await Promise.all([fetchBooks(), fetchMyBorrows()]);
+    } catch (e) {
+      notify(e.message || 'Return failed', 'error');
+    } finally {
+      setReturning(false);
+    }
+  };
+
   const openCreate = () => {
     setEditing(null);
     setFormOpen(true);
@@ -177,7 +233,7 @@ export default function AdminBooks() {
       }
       setFormOpen(false);
       setEditing(null);
-      await fetchBooks();
+      await Promise.all([fetchBooks(), fetchGlobalStats()]);
     } finally {
       setSubmitting(false);
     }
@@ -190,7 +246,7 @@ export default function AdminBooks() {
       await bookApi.remove(deleteTarget.id);
       notify(`"${deleteTarget.title}" deactivated`, 'success');
       setDeleteTarget(null);
-      await fetchBooks();
+      await Promise.all([fetchBooks(), fetchGlobalStats()]);
     } catch (e) {
       notify(e.message || 'Failed to delete', 'error');
     } finally {
@@ -204,15 +260,13 @@ export default function AdminBooks() {
     return { outOfStock, low };
   }, [books]);
 
-  // ---------- Render ----------
-    const renderCardActions = (b) => {
+  const renderCardActions = (b) => {
     const alreadyBorrowed = myBorrowedIds.has(b.id);
     const outOfStock = b.availableQty === 0;
     const canBorrow = !alreadyBorrowed && !outOfStock && b.active;
 
     return (
       <div className="book-action-rows">
-        {/* Row 1: Borrow · Details */}
         <div className="book-action-row">
           <button
             className={`btn-accent ${!canBorrow ? 'btn-disabled' : ''}`}
@@ -247,7 +301,6 @@ export default function AdminBooks() {
           </button>
         </div>
 
-        {/* Row 2: Edit · Delete */}
         <div className="book-action-row book-action-row-split">
           <button
             className="btn-ghost book-action-icon"
@@ -343,10 +396,183 @@ export default function AdminBooks() {
                     book={b}
                     onViewDetails={setDetailsBook}
                     actions={renderCardActions(b)}
+                    wishlistState={{
+                      inWishlist: hasInWishlist(b.id),
+                      onClick: handleWishlistToggle,
+                      disabled: wishlistingId === b.id,
+                    }}
                   />
                 ))}
               </div>
               <Pagination page={page} totalPages={totalPages} onChange={setPage} />
+            </>
+          )}
+
+          {/* Tabs below pagination */}
+          <div className="tabs mt-5">
+            <button
+              className={`tab ${activeTab === 'browse' ? 'tab-active' : ''}`}
+              onClick={() => setActiveTab('browse')}
+            >
+              Your Borrows
+              {myActiveBorrows.length > 0 && (
+                <span className="tab-count">{myActiveBorrows.length}</span>
+              )}
+            </button>
+            <button
+              className={`tab ${activeTab === 'wishlist' ? 'tab-active' : ''}`}
+              onClick={() => setActiveTab('wishlist')}
+            >
+              Wishlist
+              {wishlistIds.size > 0 && (
+                <span className="tab-count">{wishlistIds.size}</span>
+              )}
+            </button>
+            <button
+              className={`tab ${activeTab === 'history' ? 'tab-active' : ''}`}
+              onClick={() => setActiveTab('history')}
+            >
+              History
+              {myHistory.length > 0 && (
+                <span className="tab-count">{myHistory.length}</span>
+              )}
+            </button>
+          </div>
+
+          {/* Your Borrows */}
+          {activeTab === 'browse' && (
+            <>
+              {myActiveBorrows.length === 0 ? (
+                <EmptyState
+                  icon={FiBookOpen}
+                  title="No active borrows"
+                  message="Borrow a book from the grid above to see it here."
+                />
+              ) : (
+                <div className="borrow-grid">
+                  {myActiveBorrows.map((b) => {
+                    const od = isOverdue(b.dueDate);
+                    return (
+                      <div
+                        key={b.id}
+                        className={`borrow-card ${od ? 'borrow-card-overdue' : ''}`}
+                      >
+                        <div className="borrow-card-cover">
+                          {b.book?.coverUrl ? (
+                            <img src={b.book.coverUrl} alt={b.book.title} />
+                          ) : (
+                            <div className="borrow-card-cover-fallback">
+                              <FiBookOpen size={24} />
+                            </div>
+                          )}
+                        </div>
+                        <div className="borrow-card-body">
+                          <h4 className="borrow-card-title">{b.book?.title}</h4>
+                          <p className="borrow-card-author">{b.book?.author}</p>
+                          <div className="borrow-card-meta">
+                            <div>
+                              <span className="detail-label">Borrowed</span>
+                              <span className="detail-value">
+                                {formatDate(b.borrowDate)}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="detail-label">Due</span>
+                              <span
+                                className={`detail-value ${
+                                  od ? 'text-danger fw-bold' : ''
+                                }`}
+                              >
+                                {formatDate(b.dueDate)}
+                              </span>
+                            </div>
+                          </div>
+                          <span
+                            className={`badge-status ${od ? 'badge-danger' : 'badge-info'}`}
+                          >
+                            {od ? 'Overdue' : 'Borrowed'}
+                          </span>
+                          <div className="borrow-card-actions">
+                            <button
+                              className="btn-ghost book-action-icon"
+                              onClick={() => setDetailsBook(b.book)}
+                            >
+                              <FiEye size={14} /> Details
+                            </button>
+                            <button
+                              className="btn-accent book-action-icon"
+                              onClick={() => setReturnTarget(b)}
+                            >
+                              <FiCornerUpLeft size={14} /> Return
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+
+          {/* Wishlist */}
+          {activeTab === 'wishlist' && (
+            <WishlistTable
+              borrowedBookIds={myBorrowedIds}
+              onBorrowed={fetchMyBorrows}
+            />
+          )}
+
+          {/* History */}
+          {activeTab === 'history' && (
+            <>
+              {myHistory.length === 0 ? (
+                <EmptyState
+                  icon={FiCheck}
+                  title="No history yet"
+                  message="Returned books will show up here."
+                />
+              ) : (
+                <div className="table-responsive">
+                  <table className="table-base">
+                    <thead>
+                      <tr>
+                        <th style={{ width: 60 }}></th>
+                        <th>Book</th>
+                        <th style={{ width: 130 }}>Borrowed</th>
+                        <th style={{ width: 130 }}>Returned</th>
+                        <th style={{ width: 110 }}>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {myHistory.map((b) => (
+                        <tr key={b.id}>
+                          <td>
+                            <div className="wishlist-thumb">
+                              {b.book?.coverUrl ? (
+                                <img src={b.book.coverUrl} alt={b.book.title} />
+                              ) : (
+                                <div className="wishlist-thumb-fallback">
+                                  <FiBookOpen size={16} />
+                                </div>
+                              )}
+                            </div>
+                          </td>
+                          <td>
+                            <div className="cell-name">{b.book?.title}</div>
+                            <div className="cell-sub">{b.book?.author}</div>
+                          </td>
+                          <td className="text-muted-sm">{formatDate(b.borrowDate)}</td>
+                          <td className="text-muted-sm">{formatDate(b.returnDate)}</td>
+                          <td>
+                            <span className="badge-status badge-success">Returned</span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </>
           )}
         </div>
@@ -411,11 +637,19 @@ export default function AdminBooks() {
             </div>
           </div>
 
-          <h4 className="chart-title">Your Borrows</h4>
+          <h4 className="chart-title">Your Activity</h4>
           <div className="quick-stat-row">
             <div className="quick-stat">
-              <span className="quick-stat-label">Active</span>
+              <span className="quick-stat-label">
+                <FiBookOpen size={12} /> Borrowed
+              </span>
               <span className="quick-stat-value">{myBorrowedIds.size}</span>
+            </div>
+            <div className="quick-stat">
+              <span className="quick-stat-label">
+                <FiHeart size={12} /> Wishlisted
+              </span>
+              <span className="quick-stat-value">{wishlistIds.size}</span>
             </div>
           </div>
 
@@ -423,14 +657,10 @@ export default function AdminBooks() {
           <button className="btn btn-primary w-100" onClick={openCreate}>
             <FiPlus size={14} className="me-1" /> Add New Book
           </button>
-          <p className="text-muted-sm mt-3 mb-0" style={{ fontSize: 'var(--fs-xs)' }}>
-            Click a book's <strong>Borrow</strong> button to check it out under your
-            own account. Use edit/trash to manage the catalog.
-          </p>
         </aside>
       </div>
 
-      {/* Details modal — includes Borrow action for admin */}
+      {/* Details */}
       <BookDetails
         open={!!detailsBook}
         onClose={() => setDetailsBook(null)}
@@ -441,6 +671,22 @@ export default function AdminBooks() {
               <button className="btn-ghost" onClick={() => setDetailsBook(null)}>
                 Close
               </button>
+
+              <button
+                className={`btn-ghost ${
+                  hasInWishlist(detailsBook.id) ? 'text-danger' : ''
+                }`}
+                onClick={() => handleWishlistToggle(detailsBook)}
+                disabled={wishlistingId === detailsBook.id}
+              >
+                <FiHeart
+                  size={14}
+                  className="me-1"
+                  fill={hasInWishlist(detailsBook.id) ? 'currentColor' : 'none'}
+                />
+                {hasInWishlist(detailsBook.id) ? 'Wishlisted' : 'Wishlist'}
+              </button>
+
               <button
                 className="btn btn-primary"
                 onClick={() => {
@@ -450,10 +696,12 @@ export default function AdminBooks() {
               >
                 <FiEdit2 size={14} className="me-1" /> Edit
               </button>
+
               {(() => {
                 const alreadyBorrowed = myBorrowedIds.has(detailsBook.id);
                 const outOfStock = detailsBook.availableQty === 0;
-                const canBorrow = !alreadyBorrowed && !outOfStock && detailsBook.active;
+                const canBorrow =
+                  !alreadyBorrowed && !outOfStock && detailsBook.active;
                 return (
                   <button
                     className="btn-accent"
@@ -489,6 +737,7 @@ export default function AdminBooks() {
         }
       />
 
+      {/* Form modal */}
       <BookFormModal
         open={formOpen}
         onClose={() => {
@@ -501,6 +750,7 @@ export default function AdminBooks() {
         submitting={submitting}
       />
 
+      {/* Delete confirm */}
       <ConfirmDialog
         open={!!deleteTarget}
         onClose={() => setDeleteTarget(null)}
@@ -509,6 +759,22 @@ export default function AdminBooks() {
         message={`"${deleteTarget?.title}" will be marked inactive. Borrow history is preserved and it will be hidden from the catalog.`}
         confirmLabel="Deactivate"
         loading={deleting}
+      />
+
+      {/* Return confirm */}
+      <ConfirmDialog
+        open={!!returnTarget}
+        onClose={() => setReturnTarget(null)}
+        onConfirm={handleReturnConfirm}
+        title="Return this book?"
+        message={
+          returnTarget
+            ? `"${returnTarget.book?.title}" will be marked returned and go back to the catalog.`
+            : ''
+        }
+        confirmLabel="Return"
+        tone="primary"
+        loading={returning}
       />
     </div>
   );
