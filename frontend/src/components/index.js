@@ -19,3 +19,8 @@ export { default as TrendingSection } from './TrendingSection';
 export { default as MemberDetailsModal } from './MemberDetailsModal';
 export { default as PromoteMemberModal } from './PromoteMemberModal';
 export { default as FineDetailsModal } from './FineDetailsModal';
+export { default as BorrowMiniCard } from './BorrowMiniCard';
+export { default as HeartDropdown } from './HeartDropdown';
+export { default as ActivityFeed } from './ActivityFeed';
+export { default as WishlistTable } from './WishlistTable';
+export { default as SummaryCard } from './SummaryCard';

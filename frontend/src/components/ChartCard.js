@@ -1,4 +1,5 @@
 export default function ChartCard({ title, subtitle = '', action = null, children, height = 260 }) {
+  const isAuto = height === 'auto';
   return (
     <div className="card-base chart-card">
       <div className="chart-head">
@@ -8,7 +9,11 @@ export default function ChartCard({ title, subtitle = '', action = null, childre
         </div>
         {action}
       </div>
-      <div className="chart-body" style={{ height }}>
+      <div
+        className="chart-body"
+        data-auto={isAuto ? 'true' : 'false'}
+        style={isAuto ? undefined : { height }}
+      >
         {children}
       </div>
     </div>

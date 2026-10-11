@@ -19,7 +19,10 @@ export default function TrendingSection({ books = [], onViewDetails, limit = 4 }
           <div key={b.id ?? b.bookId} className="trending-slot">
             <span className="trending-rank-tag">#{i + 1}</span>
             <BookCard book={b} onViewDetails={onViewDetails} />
-            <div className="trending-borrow-count">{b.borrowCount} borrows</div>
+            <div className="trending-borrow-row">
+              <span className="trending-borrow-label">Total borrows</span>
+              <span className="trending-borrow-value">{b.borrowCount}</span>
+            </div>
           </div>
         ))}
       </div>

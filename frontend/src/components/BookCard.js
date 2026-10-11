@@ -1,4 +1,4 @@
-import { FiBookOpen, FiEye } from 'react-icons/fi';
+import { FiBookOpen, FiHeart } from 'react-icons/fi';
 
 const availabilityBadge = (book) => {
   if (!book.active) return { cls: 'badge-muted', text: 'Inactive' };
@@ -10,7 +10,8 @@ const availabilityBadge = (book) => {
 export default function BookCard({
   book,
   onViewDetails,
-  actions = null, // slot for role-based buttons
+  actions = null,
+  wishlistState = null, // { inWishlist: bool, onClick: fn, disabled: bool }
   compact = false,
 }) {
   const badge = availabilityBadge(book);
@@ -32,6 +33,30 @@ export default function BookCard({
         <div className={`book-cover-fallback ${book.coverUrl ? 'd-none' : ''}`}>
           <FiBookOpen size={28} />
         </div>
+
+        {/* Top-left heart (wishlist) */}
+        {wishlistState && (
+          <button
+            type="button"
+            className={`book-heart ${
+              wishlistState.inWishlist ? 'book-heart-active' : ''
+            }`}
+            onClick={(e) => {
+              e.stopPropagation();
+              wishlistState.onClick?.(book);
+            }}
+            disabled={wishlistState.disabled}
+            aria-label={wishlistState.inWishlist ? 'Remove from wishlist' : 'Add to wishlist'}
+            title={wishlistState.inWishlist ? 'Remove from wishlist' : 'Add to wishlist'}
+          >
+            <FiHeart
+              size={14}
+              fill={wishlistState.inWishlist ? 'currentColor' : 'none'}
+            />
+          </button>
+        )}
+
+        {/* Top-right availability badge */}
         <span className={`badge-status ${badge.cls} book-badge`}>{badge.text}</span>
       </div>
 
@@ -49,8 +74,7 @@ export default function BookCard({
             className="btn-ghost book-details-btn"
             onClick={() => onViewDetails(book)}
           >
-            <FiEye size={14} />
-            <span>Details</span>
+            Details
           </button>
         )}
       </div>
