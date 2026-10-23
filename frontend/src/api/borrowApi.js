@@ -1,93 +1,81 @@
-// Real: POST /api/borrows, GET /api/borrows/my, GET /api/borrows, PUT /api/borrows/:id/return
-import { mockBorrows } from '../mock/borrows';
-import { mockBooks } from '../mock/books';
-import { mockUsers } from '../mock/users';
-import { delay } from '../mock/delay';
+import { client } from './client';
 
-let borrows = [...mockBorrows];
-let books = [...mockBooks];
+// Backend returns FLAT fields (matching the mock shape), similar to wishlist.
+// Assumed shape:
+//   { id, bookId, bookTitle, bookAuthor, bookCategory, bookCoverUrl,
+//     userId, userName, userEmail,
+//     borrowDate, dueDate, returnDate, status, overdue }
+//
+// Components expect `.book` and `.user` nested objects for the mock shape,
+// so we rebuild those from the flat fields. If a field is missing, it falls
+// back to null and the UI shows blanks — same behavior as before.
 
-const hydrate = (b) => {
-  const book = books.find((x) => x.id === b.bookId);
-  const user = mockUsers.find((u) => u.id === b.userId);
+const adaptBorrow = (b) => {
+  const hasBook = b.bookTitle != null || b.bookId != null;
+  const hasUser = b.userName != null || b.userId != null;
+
+  const book = hasBook
+    ? {
+        id: b.bookId ?? b.book?.id,
+        title: b.bookTitle ?? b.book?.title,
+        author: b.bookAuthor ?? b.book?.author,
+        category: b.bookCategory ?? b.book?.category,
+        coverUrl: b.bookCoverUrl ?? b.book?.coverUrl,
+      }
+    : b.book ?? null;
+
+  const user = hasUser
+    ? {
+        id: b.userId ?? b.user?.id,
+        name: b.userName ?? b.user?.name,
+        email: b.userEmail ?? b.user?.email,
+      }
+    : b.user ?? null;
+
+  const overdue =
+    b.overdue ??
+    (b.status === 'BORROWED' &&
+      b.dueDate != null &&
+      new Date(b.dueDate) < new Date());
+
   return {
-    ...b,
-    book: book ? { id: book.id, title: book.title, author: book.author, category: book.category, coverUrl: book.coverUrl } : null,
-    user: user ? { id: user.id, name: user.name, email: user.email } : null,
-    overdue: b.status === 'BORROWED' && new Date(b.dueDate) < new Date(),
+    id: b.id,
+    bookId: book?.id ?? b.bookId,
+    userId: user?.id ?? b.userId,
+    borrowDate: b.borrowDate,
+    dueDate: b.dueDate,
+    returnDate: b.returnDate,
+    status: b.status,
+    book,
+    user,
+    overdue,
   };
 };
 
-const activeBorrowsForUser = (userId) =>
-  borrows.filter((b) => b.userId === userId && b.status === 'BORROWED');
-
 export const borrowApi = {
-  async create(userId, bookId) {
-    await delay();
-    const book = books.find((b) => b.id === Number(bookId));
-    if (!book) throw new Error('Book not found');
-    if (book.availableQty <= 0) throw new Error('Book is out of stock');
-
-    const active = activeBorrowsForUser(userId);
-    if (active.length >= 5) throw new Error('Borrow limit reached (max 5)');
-    if (active.some((b) => b.bookId === Number(bookId)))
-      throw new Error('You already borrowed this book');
-
-    const borrowDate = new Date();
-    const dueDate = new Date();
-    dueDate.setDate(dueDate.getDate() + 14);
-
-    const b = {
-      id: Math.max(0, ...borrows.map((x) => x.id)) + 1,
-      userId,
-      bookId: Number(bookId),
-      borrowDate: borrowDate.toISOString(),
-      dueDate: dueDate.toISOString(),
-      returnDate: null,
-      status: 'BORROWED',
-    };
-    borrows = [b, ...borrows];
-
-    // Decrement stock
-    const idx = books.findIndex((x) => x.id === Number(bookId));
-    books[idx] = { ...books[idx], availableQty: books[idx].availableQty - 1 };
-
-    return hydrate(b);
+  async create(_userId, bookId) {
+    const res = await client.post('/api/borrows', { bookId: Number(bookId) });
+    return adaptBorrow(res.data);
   },
 
-  async my(userId) {
-    await delay();
-    return borrows
-      .filter((b) => b.userId === userId)
-      .map(hydrate)
+  async my(_userId) {
+    const res = await client.get('/api/borrows/my');
+    const list = Array.isArray(res.data) ? res.data : [];
+    return list
+      .map(adaptBorrow)
       .sort((a, b) => new Date(b.borrowDate) - new Date(a.borrowDate));
   },
 
   async all() {
-    await delay();
-    return borrows
-      .map(hydrate)
+    const res = await client.get('/api/borrows');
+    const list = Array.isArray(res.data) ? res.data : [];
+    return list
+      .map(adaptBorrow)
       .sort((a, b) => new Date(b.borrowDate) - new Date(a.borrowDate));
   },
 
   async return(borrowId) {
-    await delay();
-    const idx = borrows.findIndex((b) => b.id === Number(borrowId));
-    if (idx === -1) throw new Error('Borrow record not found');
-    if (borrows[idx].status === 'RETURNED') throw new Error('Already returned');
-
-    borrows[idx] = {
-      ...borrows[idx],
-      status: 'RETURNED',
-      returnDate: new Date().toISOString(),
-    };
-
-    // Increment stock
-    const bi = books.findIndex((x) => x.id === borrows[idx].bookId);
-    if (bi !== -1) {
-      books[bi] = { ...books[bi], availableQty: books[bi].availableQty + 1 };
-    }
-
-    return hydrate(borrows[idx]);
+    const res = await client.put(`/api/borrows/${borrowId}/return`);
+    return adaptBorrow(res.data);
   },
 };

@@ -1,107 +1,66 @@
-// Real: GET /api/members, GET /api/members/:id,
-//       PUT /api/members/:id/activate|deactivate, PUT /api/members/:id/role?role=ADMIN|USER
-import { mockUsers } from '../mock/users';
-import { mockBorrows } from '../mock/borrows';
-import { mockFines } from '../mock/fines';
-import { delay } from '../mock/delay';
+import { client } from './client';
 
-let users = [...mockUsers];
+// Backend MemberResponse has:
+// { id, name, email, phone, role, active, joinedDate, activeBorrows, pendingFineTotal }
+//
+// Mock components expect:
+// { id, name, email, phone, role, active, joinedDate, booksBorrowed, outstandingFine }
 
-const hydrate = (u) => {
-  const booksBorrowed = mockBorrows.filter(
-    (b) => b.userId === u.id && b.status === 'BORROWED'
-  ).length;
-  const outstandingFine = mockFines
-    .filter((f) => f.userId === u.id && f.status === 'PENDING')
-    .reduce((sum, f) => sum + f.amount, 0);
-  return { ...u, booksBorrowed, outstandingFine };
-};
+const adaptMember = (u) => ({
+  id: u.id,
+  name: u.name,
+  email: u.email,
+  phone: u.phone,
+  role: u.role,
+  active: u.active,
+  joinedDate: u.joinedDate,
+  booksBorrowed: u.activeBorrows ?? 0,
+  outstandingFine: u.pendingFineTotal ?? 0,
+});
 
 export const memberApi = {
-  async list({ search = '', status = '', role = '' } = {}) {
-    await delay();
-    let list = users.map(hydrate);
-    if (search.trim()) {
-      const s = search.toLowerCase();
+  async list(filters = {}) {
+    const res = await client.get('/api/members');
+    let list = Array.isArray(res.data) ? res.data.map(adaptMember) : [];
+
+    // Client-side filtering (backend returns all)
+    if (filters.search?.trim()) {
+      const s = filters.search.toLowerCase();
       list = list.filter(
         (u) =>
-          u.name.toLowerCase().includes(s) ||
-          u.email.toLowerCase().includes(s)
+          (u.name || '').toLowerCase().includes(s) ||
+          (u.email || '').toLowerCase().includes(s)
       );
     }
-    if (status) {
-      const wantActive = status === 'Active';
+    if (filters.status) {
+      const wantActive = filters.status === 'Active';
       list = list.filter((u) => u.active === wantActive);
     }
-    if (role) list = list.filter((u) => u.role === role);
+    if (filters.role) {
+      list = list.filter((u) => u.role === filters.role);
+    }
+
     return list;
   },
 
   async getById(id) {
-    await delay();
-    const u = users.find((x) => x.id === Number(id));
-    if (!u) throw new Error('Member not found');
-    return hydrate(u);
+    const res = await client.get(`/api/members/${id}`);
+    return adaptMember(res.data);
   },
 
   async activate(id) {
-    await delay();
-    const idx = users.findIndex((u) => u.id === Number(id));
-    if (idx === -1) throw new Error('Member not found');
-    users[idx] = { ...users[idx], active: true };
-    return hydrate(users[idx]);
+    const res = await client.put(`/api/members/${id}/activate`);
+    return adaptMember(res.data);
   },
 
   async deactivate(id) {
-    await delay();
-    const idx = users.findIndex((u) => u.id === Number(id));
-    if (idx === -1) throw new Error('Member not found');
-    users[idx] = { ...users[idx], active: false };
-    return hydrate(users[idx]);
+    const res = await client.put(`/api/members/${id}/deactivate`);
+    return adaptMember(res.data);
   },
 
-  /**
-   * Change a member's role. Rules:
-   *  - New role must be ADMIN or USER
-   *  - Cannot change your own role
-   *  - Cannot demote the last remaining admin
-   *  - Promoting an inactive user also activates them
-   */
   async changeRole(id, newRole, actingUserId) {
-    await delay();
-
-    if (newRole !== 'ADMIN' && newRole !== 'USER') {
-      throw new Error('Invalid role');
-    }
-
-    const idx = users.findIndex((u) => u.id === Number(id));
-    if (idx === -1) throw new Error('Member not found');
-
-    const target = users[idx];
-
-    if (target.role === newRole) {
-      throw new Error(`Already ${newRole}`);
-    }
-
-    if (actingUserId != null && Number(actingUserId) === target.id) {
-      throw new Error('You cannot change your own role');
-    }
-
-    if (newRole === 'USER' && target.role === 'ADMIN') {
-      const adminCount = users.filter((u) => u.role === 'ADMIN').length;
-      if (adminCount <= 1) {
-        throw new Error('Cannot demote the last remaining admin');
-      }
-    }
-
-    const next = { ...target, role: newRole };
-
-    // Promote → also activate (a deactivated admin can't log in anyway)
-    if (newRole === 'ADMIN' && !next.active) {
-      next.active = true;
-    }
-
-    users[idx] = next;
-    return hydrate(next);
+    // actingUserId is passed by the UI but the backend derives it from JWT
+    const res = await client.put(`/api/members/${id}/role`, { role: newRole });
+    return adaptMember(res.data);
   },
 };

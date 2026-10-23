@@ -1,4 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
 import { AuthProvider } from './context/AuthContext';
 import { WishlistProvider } from './context/WishlistContext';
 import { SettingsProvider } from './context/SettingsContext';
@@ -24,6 +25,17 @@ import UserFinesReports from './pages/user/UserFinesReports';
 
 import Settings from './pages/Settings';
 
+// Wrapper to force re-mount on focus
+function DynamicPage({ children }) {
+  const [key, setKey] = useState(Date.now());
+  useEffect(() => {
+    const handleFocus = () => setKey(Date.now());
+    window.addEventListener('focus', handleFocus);
+    return () => window.removeEventListener('focus', handleFocus);
+  }, []);
+  return <div key={key}>{children}</div>;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -40,24 +52,24 @@ export default function App() {
                 <Route element={<ProtectedRoute />}>
                   <Route element={<RoleRoute role="ADMIN" />}>
                     <Route element={<DashboardLayout />}>
-                      <Route path="/admin/dashboard" element={<AdminDashboard />} />
-                      <Route path="/admin/books" element={<AdminBooks />} />
-                      <Route path="/admin/members" element={<AdminMembers />} />
-                      <Route path="/admin/fines-reports" element={<AdminFinesReports />} />
+                      <Route path="/admin/dashboard" element={<DynamicPage><AdminDashboard /></DynamicPage>} />
+                      <Route path="/admin/books" element={<DynamicPage><AdminBooks /></DynamicPage>} />
+                      <Route path="/admin/members" element={<DynamicPage><AdminMembers /></DynamicPage>} />
+                      <Route path="/admin/fines-reports" element={<DynamicPage><AdminFinesReports /></DynamicPage>} />
                     </Route>
                   </Route>
 
                   <Route element={<RoleRoute role="USER" />}>
                     <Route element={<DashboardLayout />}>
-                      <Route path="/user/dashboard" element={<UserDashboard />} />
-                      <Route path="/user/books" element={<UserBooks />} />
-                      <Route path="/user/my-books" element={<UserMyBooks />} />
-                      <Route path="/user/fines-reports" element={<UserFinesReports />} />
+                      <Route path="/user/dashboard" element={<DynamicPage><UserDashboard /></DynamicPage>} />
+                      <Route path="/user/books" element={<DynamicPage><UserBooks /></DynamicPage>} />
+                      <Route path="/user/my-books" element={<DynamicPage><UserMyBooks /></DynamicPage>} />
+                      <Route path="/user/fines-reports" element={<DynamicPage><UserFinesReports /></DynamicPage>} />
                     </Route>
                   </Route>
 
                   <Route element={<DashboardLayout />}>
-                    <Route path="/settings" element={<Settings />} />
+                    <Route path="/settings" element={<DynamicPage><Settings /></DynamicPage>} />
                   </Route>
                 </Route>
 

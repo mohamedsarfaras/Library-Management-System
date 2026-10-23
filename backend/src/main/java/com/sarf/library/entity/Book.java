@@ -48,6 +48,16 @@ public class Book {
     @Column(length = 500)
     private String coverUrl;
 
+    // --- New optional fields ---
+    @Column(length = 150)
+    private String publisher;
+
+    @Column
+    private Integer publicationYear;
+
+    @Column(length = 50)
+    private String language;
+
     @Column(nullable = false)
     private Boolean active = true;
 

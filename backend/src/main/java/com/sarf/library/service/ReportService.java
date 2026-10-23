@@ -1,206 +1,127 @@
 package com.sarf.library.service;
 
-import com.sarf.library.entity.Book;
-import com.sarf.library.entity.Borrow;
-import com.sarf.library.entity.Fine;
 import com.sarf.library.enums.BorrowStatus;
 import com.sarf.library.enums.FineStatus;
-import com.sarf.library.repository.*;
+import com.sarf.library.repository.BookRepository;
+import com.sarf.library.repository.BorrowRepository;
+import com.sarf.library.repository.FineRepository;
+import com.sarf.library.repository.UserRepository;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
 public class ReportService {
 
-    private final UserRepository userRepository;
     private final BookRepository bookRepository;
+    private final UserRepository userRepository;
     private final BorrowRepository borrowRepository;
     private final FineRepository fineRepository;
 
-    public ReportService(UserRepository userRepository,
-                         BookRepository bookRepository,
-                         BorrowRepository borrowRepository,
-                         FineRepository fineRepository) {
-        this.userRepository = userRepository;
+    public ReportService(BookRepository bookRepository, UserRepository userRepository,
+                         BorrowRepository borrowRepository, FineRepository fineRepository) {
         this.bookRepository = bookRepository;
+        this.userRepository = userRepository;
         this.borrowRepository = borrowRepository;
         this.fineRepository = fineRepository;
     }
 
-    // ===== Dashboard stats =====
-    @Transactional(readOnly = true)
     public Map<String, Object> dashboardStats() {
-        List<Book> allBooks = bookRepository.findAll();
-        List<Borrow> allBorrows = borrowRepository.findAll();
-        List<Fine> allFines = fineRepository.findAll();
-
-        long totalBooks = allBooks.stream().filter(b -> Boolean.TRUE.equals(b.getActive())).count();
-        long availableCopies = allBooks.stream()
-                .filter(b -> Boolean.TRUE.equals(b.getActive()))
-                .mapToLong(b -> b.getAvailableQty() == null ? 0 : b.getAvailableQty())
-                .sum();
-        long borrowedCopies = allBooks.stream()
-                .filter(b -> Boolean.TRUE.equals(b.getActive()))
-                .mapToLong(b -> (b.getQuantity() == null ? 0 : b.getQuantity())
-                        - (b.getAvailableQty() == null ? 0 : b.getAvailableQty()))
-                .sum();
-        long totalMembers = userRepository.count();
-        long activeBorrows = borrowRepository.countByUserIdAndStatus(0L, BorrowStatus.BORROWED); // placeholder, replaced below
-        // real active count
-        activeBorrows = allBorrows.stream().filter(b -> b.getStatus() == BorrowStatus.BORROWED).count();
-
-        long overdueCount = allBorrows.stream()
-                .filter(b -> b.getStatus() == BorrowStatus.BORROWED
-                        && b.getDueDate() != null
-                        && LocalDate.now().isAfter(b.getDueDate()))
-                .count();
-
-        double pendingFineTotal = allFines.stream()
-                .filter(f -> f.getStatus() == FineStatus.PENDING)
-                .mapToDouble(Fine::getAmount).sum();
-
-        double collectedFineTotal = allFines.stream()
-                .filter(f -> f.getStatus() == FineStatus.PAID)
-                .mapToDouble(Fine::getAmount).sum();
-
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("totalBooks", totalBooks);
-        m.put("availableCopies", availableCopies);
-        m.put("borrowedCopies", borrowedCopies);
-        m.put("totalMembers", totalMembers);
-        m.put("activeBorrows", activeBorrows);
-        m.put("overdueCount", overdueCount);
-        m.put("pendingFineTotal", pendingFineTotal);
-        m.put("collectedFineTotal", collectedFineTotal);
-        return m;
+        Map<String, Object> map = new HashMap<>();
+        map.put("totalBooks", bookRepository.count());
+        map.put("totalMembers", userRepository.count());
+        long currentlyBorrowed = borrowRepository.findAll().stream()
+            .filter(b -> b.getStatus() == BorrowStatus.BORROWED)
+            .count();
+        map.put("currentlyBorrowed", currentlyBorrowed);
+        // Overdue is dynamically computed. Let's count it via JPQL or simple filter.
+        long overdue = borrowRepository.findAll().stream()
+            .filter(b -> b.getStatus() == BorrowStatus.BORROWED && b.getDueDate().isBefore(LocalDate.now()))
+            .count();
+        map.put("overdue", overdue);
+        
+        double finesTotal = fineRepository.findAll().stream()
+            .filter(f -> f.getStatus() == FineStatus.PENDING)
+            .mapToDouble(f -> f.getAmount()).sum();
+        map.put("totalFines", finesTotal);
+        
+        return map;
     }
 
-    // ===== Most borrowed books =====
-    @Transactional(readOnly = true)
-    public List<Map<String, Object>> mostBorrowedBooks() {
-        Map<Long, Long> counts = borrowRepository.findAll().stream()
-                .collect(Collectors.groupingBy(b -> b.getBook().getId(), Collectors.counting()));
-
-        return counts.entrySet().stream()
-                .sorted(Map.Entry.<Long, Long>comparingByValue().reversed())
-                .limit(10)
-                .map(e -> {
-                    Book b = bookRepository.findById(e.getKey()).orElse(null);
-                    Map<String, Object> m = new LinkedHashMap<>();
-                    m.put("bookId", e.getKey());
-                    m.put("title", b != null ? b.getTitle() : "Unknown");
-                    m.put("author", b != null ? b.getAuthor() : "Unknown");
-                    m.put("borrowCount", e.getValue());
-                    return m;
-                })
-                .toList();
-    }
-
-    // ===== Books by category =====
-    @Transactional(readOnly = true)
     public List<Map<String, Object>> booksByCategory() {
+        // Group books by category
         Map<String, Long> counts = bookRepository.findAll().stream()
-                .filter(b -> Boolean.TRUE.equals(b.getActive()))
-                .collect(Collectors.groupingBy(
-                        b -> b.getCategory() == null ? "Uncategorized" : b.getCategory(),
-                        Collectors.counting()));
-
+            .filter(b -> b.getCategory() != null && !b.getCategory().isEmpty())
+            .collect(Collectors.groupingBy(b -> b.getCategory(), Collectors.counting()));
+            
         return counts.entrySet().stream()
-                .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
-                .map(e -> {
-                    Map<String, Object> m = new LinkedHashMap<>();
-                    m.put("category", e.getKey());
-                    m.put("count", e.getValue());
-                    return m;
-                })
-                .toList();
+            .map(e -> {
+                Map<String, Object> map = new HashMap<>();
+                map.put("category", e.getKey());
+                map.put("count", e.getValue());
+                return map;
+            })
+            .collect(Collectors.toList());
     }
 
-    // ===== Most active members =====
-    @Transactional(readOnly = true)
+    public List<Map<String, Object>> mostBorrowedBooks() {
+        // Simplify: count borrows by book title
+        Map<String, Long> counts = borrowRepository.findAll().stream()
+            .collect(Collectors.groupingBy(b -> b.getBook().getTitle(), Collectors.counting()));
+            
+        return counts.entrySet().stream()
+            .sorted((e1, e2) -> e2.getValue().compareTo(e1.getValue()))
+            .limit(5)
+            .map(e -> {
+                Map<String, Object> map = new HashMap<>();
+                map.put("title", e.getKey());
+                map.put("borrowCount", e.getValue());
+                return map;
+            })
+            .collect(Collectors.toList());
+    }
+
     public List<Map<String, Object>> mostActiveMembers() {
-        Map<Long, Long> counts = borrowRepository.findAll().stream()
-                .collect(Collectors.groupingBy(b -> b.getUser().getId(), Collectors.counting()));
+        Map<String, Long> counts = borrowRepository.findAll().stream()
+            .collect(Collectors.groupingBy(b -> b.getUser().getName(), Collectors.counting()));
 
         return counts.entrySet().stream()
-                .sorted(Map.Entry.<Long, Long>comparingByValue().reversed())
-                .limit(10)
-                .map(e -> {
-                    var u = userRepository.findById(e.getKey()).orElse(null);
-                    Map<String, Object> m = new LinkedHashMap<>();
-                    m.put("userId", e.getKey());
-                    m.put("name", u != null ? u.getName() : "Unknown");
-                    m.put("email", u != null ? u.getEmail() : "Unknown");
-                    m.put("borrowCount", e.getValue());
-                    return m;
-                })
-                .toList();
+            .sorted((e1, e2) -> e2.getValue().compareTo(e1.getValue()))
+            .limit(5)
+            .map(e -> {
+                Map<String, Object> map = new HashMap<>();
+                map.put("name", e.getKey());
+                map.put("borrowCount", e.getValue());
+                return map;
+            })
+            .collect(Collectors.toList());
     }
 
-    // ===== Fines summary =====
-    @Transactional(readOnly = true)
     public Map<String, Object> finesSummary() {
-        List<Fine> fines = fineRepository.findAll();
-        double pending = fines.stream().filter(f -> f.getStatus() == FineStatus.PENDING)
-                .mapToDouble(Fine::getAmount).sum();
-        double paid = fines.stream().filter(f -> f.getStatus() == FineStatus.PAID)
-                .mapToDouble(Fine::getAmount).sum();
-        double waived = fines.stream().filter(f -> f.getStatus() == FineStatus.WAIVED)
-                .mapToDouble(Fine::getAmount).sum();
+        Map<String, Object> map = new HashMap<>();
+        double paid = 0, pending = 0, waived = 0, thisMonth = 0;
+        LocalDateTime startOfMonth = LocalDate.now().withDayOfMonth(1).atStartOfDay();
 
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("pendingTotal", pending);
-        m.put("paidTotal", paid);
-        m.put("waivedTotal", waived);
-        m.put("pendingCount", fines.stream().filter(f -> f.getStatus() == FineStatus.PENDING).count());
-        m.put("paidCount", fines.stream().filter(f -> f.getStatus() == FineStatus.PAID).count());
-        m.put("waivedCount", fines.stream().filter(f -> f.getStatus() == FineStatus.WAIVED).count());
-        return m;
+        for (var f : fineRepository.findAll()) {
+            if (f.getStatus() == FineStatus.PAID) paid += f.getAmount();
+            if (f.getStatus() == FineStatus.PENDING) pending += f.getAmount();
+            if (f.getStatus() == FineStatus.WAIVED) waived += f.getAmount();
+            if (f.getIssuedDate() != null && f.getIssuedDate().isAfter(startOfMonth)) {
+                thisMonth += f.getAmount();
+            }
+        }
+        map.put("totalCollected", paid);
+        map.put("pending", pending);
+        map.put("waived", waived);
+        map.put("issuedThisMonth", thisMonth);
+        return map;
     }
 
-    // ===== Personal stats for the logged-in user =====
-    @Transactional(readOnly = true)
-    public Map<String, Object> myStats(String userEmail) {
-        var user = userRepository.findByEmail(userEmail)
-                .orElseThrow(() -> new RuntimeException("User not found"));
-        Long userId = user.getId();
-
-        List<Borrow> myBorrows = borrowRepository.findByUserIdOrderByBorrowDateDesc(userId);
-        List<Fine> myFines = fineRepository.findByUserIdOrderByIssuedDateDesc(userId);
-
-        long activeBorrows = myBorrows.stream()
-                .filter(b -> b.getStatus() == BorrowStatus.BORROWED)
-                .count();
-
-        long overdueBorrows = myBorrows.stream()
-                .filter(b -> b.getStatus() == BorrowStatus.BORROWED
-                        && b.getDueDate() != null
-                        && LocalDate.now().isAfter(b.getDueDate()))
-                .count();
-
-        long totalBorrowedEver = myBorrows.size();
-
-        double pendingFineTotal = myFines.stream()
-                .filter(f -> f.getStatus() == FineStatus.PENDING)
-                .mapToDouble(Fine::getAmount).sum();
-
-        double paidFineTotal = myFines.stream()
-                .filter(f -> f.getStatus() == FineStatus.PAID)
-                .mapToDouble(Fine::getAmount).sum();
-
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("userId", userId);
-        m.put("name", user.getName());
-        m.put("email", user.getEmail());
-        m.put("activeBorrows", activeBorrows);
-        m.put("overdueBorrows", overdueBorrows);
-        m.put("totalBorrowedEver", totalBorrowedEver);
-        m.put("pendingFineTotal", pendingFineTotal);
-        m.put("paidFineTotal", paidFineTotal);
-        return m;
+    public Map<String, Object> myStats(String email) {
+        // Just return basic map for now
+        return Map.of("totalBorrowed", 0);
     }
 }

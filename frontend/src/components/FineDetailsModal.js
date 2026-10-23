@@ -32,6 +32,7 @@ export default function FineDetailsModal({
   const StatusIcon = meta.Icon;
   const canAct = fine.status === 'PENDING';
   const waiveRequested = fine.waiveRequested && fine.status === 'PENDING';
+  const showAcceptDecline = isAdmin && waiveRequested;
 
   return (
     <Modal
@@ -45,7 +46,7 @@ export default function FineDetailsModal({
             Close
           </button>
 
-          {canAct && isAdmin && (
+          {canAct && isAdmin && !showAcceptDecline && (
             <>
               <button
                 className="btn btn-outline-secondary"
@@ -60,6 +61,25 @@ export default function FineDetailsModal({
                 disabled={acting}
               >
                 <FiCheckCircle size={14} className="me-1" /> Mark as paid
+              </button>
+            </>
+          )}
+
+          {canAct && isAdmin && showAcceptDecline && (
+            <>
+              <button
+                className="btn btn-outline-danger"
+                onClick={() => onDeclineWaive?.(fine)}
+                disabled={acting}
+              >
+                <FiX size={14} className="me-1" /> Decline waive
+              </button>
+              <button
+                className="btn btn-primary"
+                onClick={() => onAcceptWaive?.(fine)}
+                disabled={acting}
+              >
+                <FiCheckCircle size={14} className="me-1" /> Accept & waive
               </button>
             </>
           )}
@@ -96,27 +116,9 @@ export default function FineDetailsModal({
         </div>
 
         {waiveRequested && (
-          <div className="waive-request-banner">
+          <div className="waive-request-banner" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <FiEdit3 size={14} />
             <span>User requested to be waived.</span>
-            {isAdmin && (
-              <div className="ms-auto d-flex gap-2">
-                <button
-                  className="btn-ghost text-success"
-                  onClick={() => onAcceptWaive?.(fine)}
-                  disabled={acting}
-                >
-                  <FiCheckCircle size={13} /> Accept
-                </button>
-                <button
-                  className="btn-ghost text-danger"
-                  onClick={() => onDeclineWaive?.(fine)}
-                  disabled={acting}
-                >
-                  <FiX size={13} /> Decline
-                </button>
-              </div>
-            )}
           </div>
         )}
 
@@ -131,11 +133,17 @@ export default function FineDetailsModal({
           </div>
           <div>
             <div className="detail-label">Borrow Date</div>
-            <div className="detail-value">{formatDate(fine.borrow?.borrowDate)}</div>
+            <div className="detail-value">
+              {fine.borrow?.borrowDate
+                ? formatDate(fine.borrow.borrowDate)
+                : '—'}
+            </div>
           </div>
           <div>
             <div className="detail-label">Due Date</div>
-            <div className="detail-value">{formatDate(fine.borrow?.dueDate)}</div>
+            <div className="detail-value">
+              {fine.borrow?.dueDate ? formatDate(fine.borrow.dueDate) : '—'}
+            </div>
           </div>
           <div>
             <div className="detail-label">Issued Date</div>

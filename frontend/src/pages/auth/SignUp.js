@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { FiUser, FiMail, FiLock, FiAlertCircle } from 'react-icons/fi';
+import { FiUser, FiMail, FiLock, FiAlertCircle, FiPhone } from 'react-icons/fi';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { validateSignUp, hasErrors } from '../../utils/validators';
+import { COUNTRIES, formatFullPhone } from '../../utils/phoneUtils';
 
 export default function SignUp() {
   const { register } = useAuth();
@@ -13,6 +14,8 @@ export default function SignUp() {
   const [form, setForm] = useState({
     name: '',
     email: '',
+    phone: '',
+    countryCode: 'IN', // Default to India
     password: '',
     confirmPassword: '',
   });
@@ -38,16 +41,19 @@ export default function SignUp() {
 
     setLoading(true);
     try {
+      const fullPhone = formatFullPhone(form.phone, form.countryCode);
       const { user } = await register({
         name: form.name,
         email: form.email,
+        phone: fullPhone, // Send +919876543210 format
         password: form.password,
       });
       notify(`Welcome, ${user.name}! Account created.`, 'success');
       navigate('/user/dashboard', { replace: true });
     } catch (err) {
-      setFormError(err.message || 'Registration failed');
-      notify(err.message || 'Registration failed', 'error');
+      const msg = err.response?.data?.message || err.message || 'Registration failed';
+      setFormError(msg);
+      notify(msg, 'error');
     } finally {
       setLoading(false);
     }
@@ -92,6 +98,31 @@ export default function SignUp() {
         </div>
         {errors.email && <div className="field-error">{errors.email}</div>}
 
+        <label className="form-label-sm mt-3">Phone Number</label>
+        <div className="d-flex gap-2">
+          <select 
+            className="form-select" 
+            style={{ width: '120px' }}
+            value={form.countryCode}
+            onChange={setField('countryCode')}
+          >
+            {COUNTRIES.map(c => (
+              <option key={c.code} value={c.code}>{c.dial} ({c.code})</option>
+            ))}
+          </select>
+          <div className={`input-icon flex-grow-1 ${errors.phone ? 'input-icon-error' : ''}`}>
+            <FiPhone size={16} />
+            <input
+              type="tel"
+              value={form.phone}
+              onChange={setField('phone')}
+              placeholder="Phone number"
+              autoComplete="tel"
+            />
+          </div>
+        </div>
+        {errors.phone && <div className="field-error">{errors.phone}</div>}
+
         <label className="form-label-sm mt-3">Password</label>
         <div className={`input-icon ${errors.password ? 'input-icon-error' : ''}`}>
           <FiLock size={16} />
@@ -128,11 +159,6 @@ export default function SignUp() {
           {loading ? 'Creating account...' : 'Create Account'}
         </button>
       </form>
-
-      <div className="auth-hint mt-4">
-        Note: backend registration wiring comes later. For now this creates a
-        local USER session with no persistence across devices.
-      </div>
 
       <p className="text-muted-sm text-center mt-4 mb-0">
         Already have an account? <Link to="/signin">Sign in</Link>

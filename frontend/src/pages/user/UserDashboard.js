@@ -20,7 +20,7 @@ import {
 } from '../../components';
 import { useAuth } from '../../context/AuthContext';
 import { borrowApi, fineApi, wishlistApi } from '../../api';
-import { formatCurrency, formatDate } from '../../utils/formatters';
+import { formatCurrency, formatDate, isOverdue } from '../../utils/formatters';
 
 export default function UserDashboard() {
   const { user } = useAuth();
@@ -58,26 +58,37 @@ export default function UserDashboard() {
   }, [user?.id]);
 
   // ---- Derived ----
+  // Include both BORROWED and OVERDUE statuses
   const activeBorrows = useMemo(
     () =>
       borrows
-        .filter((b) => b.status === 'BORROWED')
+        .filter((b) => b.status === 'BORROWED' || b.status === 'OVERDUE')
         .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate)), // earliest first
     [borrows]
   );
 
   const now = new Date();
-  const inThreeDays = new Date();
-  inThreeDays.setDate(inThreeDays.getDate() + 3);
+  
+  const overdue = activeBorrows.filter((b) => isOverdue(b.dueDate));
+  
+  const dueSoon = activeBorrows.filter((b) => {
+    const due = new Date(b.dueDate);
+    // Due in the future, but within the next 3 days
+    const diffTime = due - now;
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    return diffDays >= 0 && diffDays <= 3;
+  });
 
-  const overdue = activeBorrows.filter((b) => new Date(b.dueDate) < now);
-  const dueSoon = activeBorrows.filter(
-    (b) => new Date(b.dueDate) >= now && new Date(b.dueDate) <= inThreeDays
-  );
+  const minDueDays = dueSoon.length > 0 
+    ? Math.min(...dueSoon.map(b => Math.ceil((new Date(b.dueDate) - now) / (1000 * 60 * 60 * 24))))
+    : 0;
+    
+  const dueSoonHint = dueSoon.length > 0 ? `Within ${minDueDays} day${minDueDays === 1 ? '' : 's'}` : 'None';
+
   const pendingFines = fines.filter((f) => f.status === 'PENDING');
   const outstandingTotal = pendingFines.reduce((s, f) => s + f.amount, 0);
 
-  // ---- Activity feed: merge borrows + fines + wishlist into one timeline ----
+  // ---- Activity feed ----
   const activities = useMemo(() => {
     const list = [];
 
@@ -143,7 +154,6 @@ export default function UserDashboard() {
     return list.sort((a, b) => new Date(b.date) - new Date(a.date));
   }, [borrows, fines, wishlist]);
 
-  // Most borrowed by THIS user — group their own borrow records by book
   const myMostBorrowed = useMemo(() => {
     const counts = new Map();
     borrows.forEach((b) => {
@@ -167,10 +177,8 @@ export default function UserDashboard() {
   if (loading) return <Loading label="Loading your dashboard..." />;
   if (error) return <ErrorState message={error} onRetry={load} />;
 
-
   return (
     <div className="page-container">
-      {/* Welcome strip */}
       <div className="user-welcome">
         <div>
           <h1 className="page-title mb-1">
@@ -190,7 +198,6 @@ export default function UserDashboard() {
         </div>
       </div>
 
-      {/* 4 stat cards */}
       <div className="preview-grid-4col mb-5">
         <StatCard
           label="Currently Borrowed"
@@ -203,7 +210,7 @@ export default function UserDashboard() {
           value={dueSoon.length}
           icon={FiClock}
           tone="warning"
-          hint="Within 3 days"
+          hint={dueSoonHint}
         />
         <StatCard
           label="Overdue"
@@ -219,7 +226,6 @@ export default function UserDashboard() {
         />
       </div>
 
-      {/* Currently Borrowed — earliest due first */}
       <div className="section-head">
         <h3 className="section-title">Currently Borrowed</h3>
         {activeBorrows.length > 3 && (
@@ -254,17 +260,10 @@ export default function UserDashboard() {
         </div>
       )}
 
-      {/* Reports row: Most Borrowed | Recent Activity */}
       <div className="dashboard-grid-2">
-        <ListCard
-          title="Your Most Borrowed"
-          subtitle="Books you return to"
-        >
+        <ListCard title="Your Most Borrowed" subtitle="Books you return to">
           {myMostBorrowed.length === 0 ? (
-            <EmptyState
-              title="No borrows yet"
-              message="Borrow a book to see your top picks."
-            />
+            <EmptyState title="No borrows yet" message="Borrow a book to see your top picks." />
           ) : (
             myMostBorrowed.map((b, i) => (
               <RankedListItem

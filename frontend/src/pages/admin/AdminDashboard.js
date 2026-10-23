@@ -74,13 +74,17 @@ export default function AdminDashboard() {
     }
   };
 
+  // 1. Initial Load
   useEffect(() => {
     load();
   }, []);
 
-  // Build a combined admin activity feed from borrows + fines.
-  // Real backend would expose an audit-log endpoint for admin actions like
-  // "Created book", "Deactivated member", etc. For now we derive from data.
+  // 2. DYNAMIC REFRESH: Reload when window gains focus (switching tabs back to app)
+  useEffect(() => {
+    window.addEventListener('focus', load);
+    return () => window.removeEventListener('focus', load);
+  }, []);
+
   const activities = useMemo(() => {
     const list = [];
 
@@ -105,7 +109,7 @@ export default function AdminDashboard() {
       list.push({
         type: 'fine_issued',
         title: f.book?.title,
-        subtitle: `Fine issued to ${f.user?.name || 'member'} · ${formatCurrency(f.amount)}`,
+        subtitle: `Fine issued to ${f.user?.name || 'member'} . ${formatCurrency(f.amount)}`,
         date: f.issuedDate,
       });
       if (f.status === 'PAID' && f.paidDate) {
@@ -146,17 +150,22 @@ export default function AdminDashboard() {
       <div className="mb-5">
         <h1 className="page-title">Admin Dashboard</h1>
         <p className="page-subtitle">
-          Library overview — books, members, circulation, and fines at a glance.
+          Library overview - books, members, circulation, and fines at a glance.
         </p>
       </div>
 
       {/* Stat tiles */}
       <div className="dashboard-grid-5 mb-4">
         <StatCard label="Total Books" value={stats.totalBooks} icon={FiBook} tone="primary" />
-        <StatCard label="Total Members" value={stats.totalMembers} icon={FiUsers} tone="accent" hint={`${stats.activeMembers} active`} />
+        <StatCard 
+          label="Total Members" 
+          value={stats.totalMembers} 
+          icon={FiUsers} 
+          tone="accent" 
+        />
         <StatCard label="Currently Borrowed" value={stats.currentlyBorrowed} icon={FiBookOpen} tone="info" />
         <StatCard label="Overdue" value={stats.overdue} icon={FiAlertCircle} tone="danger" />
-        <StatCard label="Total Fines" value={formatCurrency(stats.totalFines)} icon={FiDollarSign} tone="warning" />
+        <StatCard label="Total Fines" value={formatCurrency(stats.totalFines || 0)} icon={FiDollarSign} tone="warning" />
       </div>
 
       {/* Charts row */}
@@ -178,8 +187,8 @@ export default function AdminDashboard() {
             <PieChart>
               <Pie
                 data={categories}
-                dataKey="count"
-                nameKey="category"
+                dataKey="value"
+                nameKey="name"
                 cx="50%"
                 cy="50%"
                 innerRadius={55}
@@ -202,7 +211,7 @@ export default function AdminDashboard() {
         <ListCard title="Most Borrowed" subtitle="Top 5 this season">
           {mostBorrowed.slice(0, 5).map((b, i) => (
             <RankedListItem
-              key={b.bookId}
+              key={b.bookId || b.title}
               rank={i + 1}
               title={b.title}
               subtitle={b.author}
@@ -223,19 +232,19 @@ export default function AdminDashboard() {
           <h4 className="chart-title mb-3">Overdue Breakdown</h4>
           <div className="mini-stat-row">
             <div className="mini-stat">
-              <div className="mini-stat-value">{overdueStats.total}</div>
+              <div className="mini-stat-value">{overdueStats?.total || 0}</div>
               <div className="mini-stat-label">Total</div>
             </div>
             <div className="mini-stat">
-              <div className="mini-stat-value">{overdueStats.under3Days}</div>
+              <div className="mini-stat-value">{overdueStats?.under3Days || 0}</div>
               <div className="mini-stat-label">&lt; 3 days</div>
             </div>
             <div className="mini-stat">
-              <div className="mini-stat-value">{overdueStats.under7Days}</div>
-              <div className="mini-stat-label">3–7 days</div>
+              <div className="mini-stat-value">{overdueStats?.under7Days || 0}</div>
+              <div className="mini-stat-label">3-7 days</div>
             </div>
             <div className="mini-stat">
-              <div className="mini-stat-value text-danger">{overdueStats.over7Days}</div>
+              <div className="mini-stat-value text-danger">{overdueStats?.over7Days || 0}</div>
               <div className="mini-stat-label">&gt; 7 days</div>
             </div>
           </div>
@@ -245,19 +254,19 @@ export default function AdminDashboard() {
           <h4 className="chart-title mb-3">Fines Summary</h4>
           <div className="mini-stat-row">
             <div className="mini-stat">
-              <div className="mini-stat-value text-success">{formatCurrency(fineStats.totalCollected)}</div>
+              <div className="mini-stat-value text-success">{formatCurrency(fineStats?.totalCollected || 0)}</div>
               <div className="mini-stat-label">Collected</div>
             </div>
             <div className="mini-stat">
-              <div className="mini-stat-value text-warning">{formatCurrency(fineStats.pending)}</div>
+              <div className="mini-stat-value text-warning">{formatCurrency(fineStats?.pending || 0)}</div>
               <div className="mini-stat-label">Pending</div>
             </div>
             <div className="mini-stat">
-              <div className="mini-stat-value text-muted">{formatCurrency(fineStats.waived)}</div>
+              <div className="mini-stat-value text-muted">{formatCurrency(fineStats?.waived || 0)}</div>
               <div className="mini-stat-label">Waived</div>
             </div>
             <div className="mini-stat">
-              <div className="mini-stat-value">{formatCurrency(fineStats.issuedThisMonth)}</div>
+              <div className="mini-stat-value">{formatCurrency(fineStats?.issuedThisMonth || 0)}</div>
               <div className="mini-stat-label">This month</div>
             </div>
           </div>

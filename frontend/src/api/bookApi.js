@@ -1,94 +1,62 @@
-// Real: GET /api/books, GET /api/books/:id, POST/PUT/DELETE (ADMIN)
-import { mockBooks } from '../mock/books';
-import { delay } from '../mock/delay';
+import { client } from './client';
 
-// Working copy so mutations persist for the session
-let books = [...mockBooks];
+// Adapter: mock pagination (1-based) <-> backend (0-based)
+// Backend only supports availableOnly=true|false (no "out of stock only").
+// For "Out of stock" we fetch all and filter client-side.
+const toBackendParams = ({ search, category, availability, page, size, sortBy, dir }) => {
+  const params = {
+    page: Math.max(0, (page ?? 1) - 1),
+    size: size ?? 8,
+  };
+  if (search?.trim()) params.search = search.trim();
+  if (category) params.category = category;
+  if (availability === 'Available') params.availableOnly = true;
+  // "Out of stock" handled client-side — don't send availableOnly
+  if (sortBy) params.sortBy = sortBy;
+  if (dir) params.dir = dir;
+  return params;
+};
+
+const adaptPage = (data, { page, size, availability }) => {
+  let items = data.content ?? [];
+
+  // Client-side filter for "Out of stock"
+  if (availability === 'Out of stock') {
+    items = items.filter((b) => (b.availableQty ?? 0) === 0);
+  }
+
+  return {
+    items,
+    total: data.totalElements ?? 0,
+    totalPages: data.totalPages ?? 1,
+    page: page ?? 1,
+    size: size ?? data.size ?? 8,
+  };
+};
 
 export const bookApi = {
-    async getAll({
-    search = '',
-    category = '',
-    availability = '', // '' | 'Available' | 'Out of stock'
-    page = 1,
-    size = 8,
-    sortBy = 'title',
-    dir = 'asc',
-  } = {}) {
-    await delay();
-    let list = [...books];
-
-    if (search.trim()) {
-      const s = search.toLowerCase();
-      list = list.filter(
-        (b) =>
-          b.title.toLowerCase().includes(s) ||
-          b.author.toLowerCase().includes(s) ||
-          (b.isbn || '').toLowerCase().includes(s)
-      );
-    }
-    if (category) list = list.filter((b) => b.category === category);
-    if (availability === 'Available') list = list.filter((b) => b.availableQty > 0);
-    if (availability === 'Out of stock') list = list.filter((b) => b.availableQty === 0);
-
-    list.sort((a, b) => {
-      const A = String(a[sortBy] ?? '').toLowerCase();
-      const B = String(b[sortBy] ?? '').toLowerCase();
-      if (A < B) return dir === 'asc' ? -1 : 1;
-      if (A > B) return dir === 'asc' ? 1 : -1;
-      return 0;
-    });
-
-    const total = list.length;
-    const totalPages = Math.max(1, Math.ceil(total / size));
-    const start = (page - 1) * size;
-    const items = list.slice(start, start + size);
-
-    return { items, total, totalPages, page, size };
+  async getAll(filters = {}) {
+    const res = await client.get('/api/books', { params: toBackendParams(filters) });
+    return adaptPage(res.data, filters);
   },
 
   async getById(id) {
-    await delay();
-    const b = books.find((x) => x.id === Number(id));
-    if (!b) throw new Error('Book not found');
-    return { ...b };
+    const res = await client.get(`/api/books/${id}`);
+    return res.data;
   },
 
   async create(payload) {
-    await delay();
-    const id = Math.max(0, ...books.map((b) => b.id)) + 1;
-    const book = {
-      id,
-      ...payload,
-      availableQty: payload.quantity,
-      active: true,
-    };
-    books = [book, ...books];
-    return { ...book };
+    const res = await client.post('/api/books', payload);
+    return res.data;
   },
 
   async update(id, payload) {
-    await delay();
-    const idx = books.findIndex((b) => b.id === Number(id));
-    if (idx === -1) throw new Error('Book not found');
-    const borrowed = books[idx].quantity - books[idx].availableQty;
-    if (payload.quantity != null && payload.quantity < borrowed) {
-      throw new Error(`Quantity cannot be less than ${borrowed} (currently borrowed)`);
-    }
-    const updated = { ...books[idx], ...payload };
-    if (payload.quantity != null) {
-      updated.availableQty = payload.quantity - borrowed;
-    }
-    books[idx] = updated;
-    return { ...updated };
+    const res = await client.put(`/api/books/${id}`, payload);
+    return res.data;
   },
 
   async remove(id) {
-    await delay();
-    const idx = books.findIndex((b) => b.id === Number(id));
-    if (idx === -1) throw new Error('Book not found');
-    // Soft delete
-    books[idx] = { ...books[idx], active: false };
+    await client.delete(`/api/books/${id}`);
     return { ok: true };
   },
 };

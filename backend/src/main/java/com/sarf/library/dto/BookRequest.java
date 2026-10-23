@@ -35,4 +35,15 @@ public class BookRequest {
 
     @Size(max = 500)
     private String coverUrl;
+
+    // --- New optional fields ---
+    @Size(max = 150)
+    private String publisher;
+
+    @Min(value = 1000, message = "Publication year looks invalid")
+    @Max(value = 2100, message = "Publication year looks invalid")
+    private Integer publicationYear;
+
+    @Size(max = 50)
+    private String language;
 }

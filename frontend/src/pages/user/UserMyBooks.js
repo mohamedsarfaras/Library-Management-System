@@ -35,10 +35,9 @@ export default function UserMyBooks() {
   const [activeTab, setActiveTab] = useState('current');
   const [detailsBook, setDetailsBook] = useState(null);
 
-  // Return flow
-  const [returnTarget, setReturnTarget] = useState(null); // simple return
+  const [returnTarget, setReturnTarget] = useState(null);
   const [returning, setReturning] = useState(false);
-  const [modalFine, setModalFine] = useState(null); // overdue return flow
+  const [modalFine, setModalFine] = useState(null);
   const [pendingReturn, setPendingReturn] = useState(null);
   const [acting, setActing] = useState(false);
 
@@ -71,10 +70,11 @@ export default function UserMyBooks() {
     return m;
   }, [fines]);
 
+  // Include OVERDUE in the current list
   const current = useMemo(
     () =>
       borrows
-        .filter((b) => b.status === 'BORROWED')
+        .filter((b) => b.status === 'BORROWED' || b.status === 'OVERDUE')
         .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate))
         .map((b) => ({ ...b, fine: fineByBorrow.get(b.id) })),
     [borrows, fineByBorrow]
@@ -99,43 +99,49 @@ export default function UserMyBooks() {
     const totalBorrowed = borrows.length;
     const currentCount = current.length;
 
+    // Use the `book` object from the backend to count categories
     const catCounts = {};
     borrows.forEach((b) => {
-      const c = b.book?.category;
+      const c = b.book?.category || b.bookCategory;
       if (c) catCounts[c] = (catCounts[c] || 0) + 1;
     });
     const topCategory =
-      Object.entries(catCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || '—';
+      Object.entries(catCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || '-';
 
     const authCounts = {};
     borrows.forEach((b) => {
-      const a = b.book?.author;
+      const a = b.book?.author || b.bookAuthor;
       if (a) authCounts[a] = (authCounts[a] || 0) + 1;
     });
     const topAuthor =
-      Object.entries(authCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || '—';
+      Object.entries(authCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || '-';
 
     return { totalBorrowed, currentCount, topCategory, topAuthor };
   }, [borrows, current]);
 
-  // ---- Return branching ----
   const handleReturnClick = async (borrow) => {
     const od = isOverdue(borrow.dueDate);
     if (!od) {
       setReturnTarget(borrow);
       return;
     }
-    // Overdue → open fine modal (issue one on the fly if needed)
+    // Overdue ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ open fine modal
     setActing(true);
     try {
       let fine = borrow.fine;
       if (!fine) {
-        fine = await fineApi.issueForBorrow(borrow.id);
-        setFines((prev) => [fine, ...prev]);
-        notify(`Fine issued for "${borrow.book?.title}"`, 'info');
+        // If backend didn't auto-issue (edge case), fetch it.
+        // In normal flow, load() already grabbed it.
+        await load();
+        fine = fines.find(f => f.borrowId === borrow.id);
       }
-      setPendingReturn(borrow);
-      setModalFine(fine);
+      if (fine) {
+        setPendingReturn(borrow);
+        setModalFine(fine);
+      } else {
+        // Fallback if still no fine (shouldn't happen)
+        notify(`Could not issue fine`, 'error');
+      }
     } catch (e) {
       notify(e.message || 'Could not open fine', 'error');
     } finally {
@@ -189,7 +195,6 @@ export default function UserMyBooks() {
         prev.map((f) => (f.id === updated.id ? { ...f, ...updated } : f))
       );
       notify('Waive request sent to admin', 'info');
-      // Book stays out — admin decides. pendingReturn cleared.
       setPendingReturn(null);
       setModalFine(null);
     } catch (e) {
@@ -211,7 +216,6 @@ export default function UserMyBooks() {
         </p>
       </div>
 
-      {/* Summary cards 2x2 */}
       <div className="preview-grid-2col mb-5">
         <SummaryCard
           label="Total Borrowed"
@@ -243,7 +247,6 @@ export default function UserMyBooks() {
         />
       </div>
 
-      {/* Tabs */}
       <div className="tabs">
         <button
           className={`tab ${activeTab === 'current' ? 'tab-active' : ''}`}
@@ -267,7 +270,6 @@ export default function UserMyBooks() {
         </button>
       </div>
 
-      {/* --- Current --- */}
       {activeTab === 'current' && (
         <>
           {current.length === 0 ? (

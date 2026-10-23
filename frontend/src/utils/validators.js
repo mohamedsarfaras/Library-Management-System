@@ -1,3 +1,5 @@
+import { isValidPhone, getCountry } from './phoneUtils';
+
 export const isValidEmail = (value) =>
   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value).trim());
 
@@ -15,13 +17,20 @@ export const validateSignIn = ({ email, password }) => {
   return errors;
 };
 
-export const validateSignUp = ({ name, email, password, confirmPassword }) => {
+export const validateSignUp = ({ name, email, phone, countryCode, password, confirmPassword }) => {
   const errors = {};
   if (!isNonEmpty(name)) errors.name = 'Name is required';
   else if (name.trim().length < 2) errors.name = 'Name is too short';
 
   if (!isNonEmpty(email)) errors.email = 'Email is required';
   else if (!isValidEmail(email)) errors.email = 'Enter a valid email';
+
+  if (!isNonEmpty(phone)) {
+    errors.phone = 'Phone number is required';
+  } else if (!isValidPhone(phone, countryCode)) {
+    const country = getCountry(countryCode);
+    errors.phone = `Enter a valid ${country.digits}-digit number`;
+  }
 
   if (!isNonEmpty(password)) errors.password = 'Password is required';
   else if (!isStrongEnoughPassword(password))

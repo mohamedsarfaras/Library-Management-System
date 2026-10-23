@@ -15,6 +15,7 @@ public class BorrowResponse {
     private Long bookId;
     private String bookTitle;
     private String bookAuthor;
+    private String bookCategory; // <--- ADD THIS
     private Long userId;
     private String userName;
     private String userEmail;

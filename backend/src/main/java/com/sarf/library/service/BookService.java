@@ -53,6 +53,9 @@ public class BookService {
                 .availableQty(req.getQuantity())
                 .description(req.getDescription())
                 .coverUrl(req.getCoverUrl())
+                .publisher(blankToNull(req.getPublisher()))
+                .publicationYear(req.getPublicationYear())
+                .language(blankToNull(req.getLanguage()))
                 .active(true)
                 .build();
 
@@ -64,7 +67,6 @@ public class BookService {
         Book book = bookRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Book not found"));
 
-        // If ISBN is being changed, check it doesn't collide with another book
         if (req.getIsbn() != null && !req.getIsbn().isBlank()
                 && !req.getIsbn().equals(book.getIsbn())
                 && bookRepository.existsByIsbn(req.getIsbn())) {
@@ -84,6 +86,9 @@ public class BookService {
         book.setPrice(req.getPrice());
         book.setDescription(req.getDescription());
         book.setCoverUrl(req.getCoverUrl());
+        book.setPublisher(blankToNull(req.getPublisher()));
+        book.setPublicationYear(req.getPublicationYear());
+        book.setLanguage(blankToNull(req.getLanguage()));
         book.setQuantity(req.getQuantity());
         book.setAvailableQty(req.getQuantity() - previouslyBorrowed);
 
@@ -111,6 +116,9 @@ public class BookService {
                 .availableQty(b.getAvailableQty())
                 .description(b.getDescription())
                 .coverUrl(b.getCoverUrl())
+                .publisher(b.getPublisher())
+                .publicationYear(b.getPublicationYear())
+                .language(b.getLanguage())
                 .active(b.getActive())
                 .build();
     }

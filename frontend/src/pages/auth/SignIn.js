@@ -107,11 +107,6 @@ export default function SignIn() {
         </button>
       </form>
 
-      <div className="auth-hint">
-        <div><strong>Admin:</strong> sarf@test.com / test123</div>
-        <div><strong>User:</strong> user@test.com / user123</div>
-      </div>
-
       <p className="text-muted-sm text-center mt-4 mb-0">
         No account? <Link to="/signup">Sign up</Link>
       </p>

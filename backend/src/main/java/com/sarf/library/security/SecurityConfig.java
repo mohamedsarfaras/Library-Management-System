@@ -58,6 +58,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/fines/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/fines/*/pay").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/fines/*/waive").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/fines/*/request-waive").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/fines/*/decline-waive").hasRole("ADMIN")
 
                         // ===== Admin-only =====
                         .requestMatchers("/api/members/**").hasRole("ADMIN")
@@ -97,7 +99,10 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOrigins(List.of("http://localhost:5173"));
+        config.setAllowedOrigins(List.of(
+                "http://localhost:5173",
+                "http://localhost:3000"
+        ));
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
         config.setAllowCredentials(true);

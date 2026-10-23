@@ -3,6 +3,7 @@ package com.sarf.library.dto;
 import com.sarf.library.enums.FineStatus;
 import lombok.*;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Getter
@@ -23,4 +24,8 @@ public class FineResponse {
     private FineStatus status;
     private LocalDateTime issuedDate;
     private LocalDateTime paidDate;
+    private Boolean waiveRequested;
+    // Surfaced from the related Borrow
+    private LocalDate borrowDate;
+    private LocalDate dueDate;
 }

@@ -7,6 +7,7 @@ import com.sarf.library.enums.BorrowStatus;
 import com.sarf.library.enums.FineStatus;
 import com.sarf.library.repository.BorrowRepository;
 import com.sarf.library.repository.FineRepository;
+import com.sarf.library.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,6 +22,7 @@ public class FineService {
 
     private final FineRepository fineRepository;
     private final BorrowRepository borrowRepository;
+    private final UserRepository userRepository;
 
     @Value("${app.fine.perDay:10}")
     private double finePerDay;
@@ -28,12 +30,12 @@ public class FineService {
     @Value("${app.fine.max:500}")
     private double fineMax;
 
-    public FineService(FineRepository fineRepository, BorrowRepository borrowRepository) {
+    public FineService(FineRepository fineRepository, BorrowRepository borrowRepository, UserRepository userRepository) {
         this.fineRepository = fineRepository;
         this.borrowRepository = borrowRepository;
+        this.userRepository = userRepository;
     }
 
-    // ===== ISSUE FINE (Admin) =====
     @Transactional
     public FineResponse issue(Long borrowId) {
         Borrow borrow = borrowRepository.findById(borrowId)
@@ -43,7 +45,6 @@ public class FineService {
             throw new RuntimeException("Fine already issued for this borrow");
         }
 
-        // Must be currently BORROWED (not returned) and past due date
         if (borrow.getStatus() == BorrowStatus.RETURNED) {
             throw new RuntimeException("Cannot issue fine for a returned book");
         }
@@ -62,18 +63,18 @@ public class FineService {
                 .amount(amount)
                 .reason("Overdue by " + overdueDays + " day(s)")
                 .status(FineStatus.PENDING)
+                .waiveRequested(false)
                 .build();
 
         return toResponse(fineRepository.save(fine));
     }
 
-    // ===== PAY FINE (User) =====
     @Transactional
-    public FineResponse pay(Long fineId, String userEmail) {
+    public FineResponse pay(Long fineId, String requesterEmail, boolean isAdmin) {
         Fine fine = fineRepository.findById(fineId)
                 .orElseThrow(() -> new RuntimeException("Fine not found"));
 
-        if (!fine.getUser().getEmail().equals(userEmail)) {
+        if (!isAdmin && !fine.getUser().getEmail().equals(requesterEmail)) {
             throw new RuntimeException("You cannot pay another user's fine");
         }
 
@@ -87,11 +88,11 @@ public class FineService {
 
         fine.setStatus(FineStatus.PAID);
         fine.setPaidDate(LocalDateTime.now());
+        fine.setWaiveRequested(false);
 
         return toResponse(fineRepository.save(fine));
     }
 
-    // ===== WAIVE FINE (Admin) =====
     @Transactional
     public FineResponse waive(Long fineId) {
         Fine fine = fineRepository.findById(fineId)
@@ -102,13 +103,39 @@ public class FineService {
         }
 
         fine.setStatus(FineStatus.WAIVED);
+        fine.setWaiveRequested(false);
         return toResponse(fineRepository.save(fine));
     }
 
-    // ===== LISTS =====
+    @Transactional
+    public FineResponse requestWaive(Long fineId, String userEmail) {
+        Fine fine = fineRepository.findById(fineId)
+                .orElseThrow(() -> new RuntimeException("Fine not found"));
+
+        if (!fine.getUser().getEmail().equals(userEmail)) {
+            throw new RuntimeException("You cannot request waive for another user's fine");
+        }
+
+        if (fine.getStatus() != FineStatus.PENDING) {
+            throw new RuntimeException("Can only request waive for pending fines");
+        }
+
+        fine.setWaiveRequested(true);
+        return toResponse(fineRepository.save(fine));
+    }
+
+    @Transactional
+    public FineResponse declineWaive(Long fineId) {
+        Fine fine = fineRepository.findById(fineId)
+                .orElseThrow(() -> new RuntimeException("Fine not found"));
+
+        fine.setWaiveRequested(false);
+        return toResponse(fineRepository.save(fine));
+    }
+
     @Transactional(readOnly = true)
-    public List<FineResponse> myFines(String userEmail, com.sarf.library.repository.UserRepository userRepo) {
-        Long userId = userRepo.findByEmail(userEmail)
+    public List<FineResponse> myFines(String userEmail) {
+        Long userId = userRepository.findByEmail(userEmail)
                 .orElseThrow(() -> new RuntimeException("User not found")).getId();
         return fineRepository.findByUserIdOrderByIssuedDateDesc(userId)
                 .stream().map(this::toResponse).toList();
@@ -120,7 +147,6 @@ public class FineService {
                 .stream().map(this::toResponse).toList();
     }
 
-    // ===== MAPPER =====
     private FineResponse toResponse(Fine f) {
         return FineResponse.builder()
                 .id(f.getId())
@@ -135,6 +161,9 @@ public class FineService {
                 .status(f.getStatus())
                 .issuedDate(f.getIssuedDate())
                 .paidDate(f.getPaidDate())
+                .waiveRequested(f.getWaiveRequested())
+                .borrowDate(f.getBorrow().getBorrowDate())
+                .dueDate(f.getBorrow().getDueDate())
                 .build();
     }
 }

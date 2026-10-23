@@ -59,16 +59,10 @@ const FINE_PAGE_SIZE = 6;
 
 const OVERDUE_COLORS = ['#ef4444', '#f59e0b', '#0d9488'];
 
-// Compute display status for a borrow row
 const computeRowStatus = (borrow, fine) => {
-  // Resolved fines take priority — this is what the user "did" with the row
   if (fine && fine.status === 'PAID') return 'Fine Paid';
   if (fine && fine.status === 'WAIVED') return 'Fine Waived';
-
-  // Simple return (no fine involved)
   if (borrow.status === 'RETURNED') return 'Returned';
-
-  // Still out
   const overdue = new Date(borrow.dueDate) < new Date();
   return overdue ? 'Overdue' : 'Borrowed';
 };
@@ -84,7 +78,6 @@ const STATUS_BADGE_CLASS = {
 export default function AdminFinesReports() {
   const { notify } = useNotifications();
 
-  // ---- Data ----
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [borrows, setBorrows] = useState([]);
@@ -95,17 +88,15 @@ export default function AdminFinesReports() {
   const [monthly, setMonthly] = useState([]);
   const [overdueStats, setOverdueStats] = useState(null);
 
-  // ---- Filters / pagination ----
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [sortBy, setSortBy] = useState('id');
   const [borrowPage, setBorrowPage] = useState(1);
   const [finePage, setFinePage] = useState(1);
 
-  // ---- Modals ----
-  const [modalFine, setModalFine] = useState(null); // fine being viewed/acted on
+  const [modalFine, setModalFine] = useState(null);
   const [acting, setActing] = useState(false);
-  const [pendingReturn, setPendingReturn] = useState(null); // borrow awaiting overdue-return action
+  const [pendingReturn, setPendingReturn] = useState(null);
   const [resolving, setResolving] = useState(false);
   const [waiveTarget, setWaiveTarget] = useState(null);
 
@@ -138,6 +129,9 @@ export default function AdminFinesReports() {
 
   useEffect(() => {
     load();
+    // Dynamic update on tab focus
+    window.addEventListener('focus', load);
+    return () => window.removeEventListener('focus', load);
   }, []);
 
   const fineByBorrow = useMemo(() => {
@@ -146,7 +140,6 @@ export default function AdminFinesReports() {
     return m;
   }, [fines]);
 
-  // Rows enriched with computed status
   const enrichedBorrows = useMemo(() => {
     return borrows.map((b) => {
       const fine = fineByBorrow.get(b.id);
@@ -155,10 +148,8 @@ export default function AdminFinesReports() {
     });
   }, [borrows, fineByBorrow]);
 
-  // Filter + sort
   const filteredBorrows = useMemo(() => {
     let list = [...enrichedBorrows];
-
     if (statusFilter) {
       list = list.filter((b) => b.computedStatus === statusFilter);
     }
@@ -171,9 +162,8 @@ export default function AdminFinesReports() {
           (b.user?.email || '').toLowerCase().includes(s)
       );
     }
-
     list.sort((a, b) => {
-      if (sortBy === 'id') return a.id - b.id;
+      if (sortBy === 'id') return b.id - a.id;
       if (sortBy === 'member') {
         return (a.user?.name || '').localeCompare(b.user?.name || '');
       }
@@ -182,7 +172,6 @@ export default function AdminFinesReports() {
       }
       return 0;
     });
-
     return list;
   }, [enrichedBorrows, statusFilter, search, sortBy]);
 
@@ -202,13 +191,10 @@ export default function AdminFinesReports() {
     setBorrowPage(1);
   }, [search, statusFilter, sortBy]);
 
-  // ---- Action handlers ----
-
   const handleReturnSimple = async (borrow) => {
     setResolving(true);
     try {
       const updated = await borrowApi.return(borrow.id);
-      // Optimistic-ish: patch the row in local state
       setBorrows((prev) =>
         prev.map((b) => (b.id === updated.id ? { ...b, ...updated } : b))
       );
@@ -220,19 +206,19 @@ export default function AdminFinesReports() {
     }
   };
 
-  // Overdue row → open fine modal (creating one on the fly if missing)
   const handleReturnOverdue = async (borrow) => {
     setResolving(true);
     try {
-      let fine = borrow.fine;
-      if (!fine) {
-        fine = await fineApi.issueForBorrow(borrow.id);
-        // Patch fines list with the new fine
-        setFines((prev) => [fine, ...prev]);
-        notify(`Fine issued for "${borrow.book?.title}"`, 'info');
+      const refreshedFines = await fineApi.all();
+      setFines(refreshedFines);
+
+      const newFine = refreshedFines.find((f) => f.borrowId === borrow.id);
+      if (newFine) {
+        setPendingReturn(borrow);
+        setModalFine(newFine);
+      } else {
+        notify(`No fine found for "${borrow.book?.title}"`, 'info');
       }
-      setPendingReturn(borrow);
-      setModalFine(fine);
     } catch (e) {
       notify(e.message || 'Could not open fine', 'error');
     } finally {
@@ -248,27 +234,33 @@ export default function AdminFinesReports() {
     }
   };
 
-  // Pay fine, then auto-return the book if this came from a return flow
+  // THE FIX: Always check if the borrow is still active, regardless of how we opened the modal
   const handlePay = async (fine) => {
     setActing(true);
     try {
       const paidFine = await fineApi.pay(fine.id);
-      // Patch fines list
       setFines((prev) =>
         prev.map((f) => (f.id === paidFine.id ? { ...f, ...paidFine } : f))
       );
 
-      if (pendingReturn) {
-        const returned = await borrowApi.return(pendingReturn.id);
+      let borrowToReturn = pendingReturn;
+      if (!borrowToReturn) {
+        // Find ANY borrow that is not yet returned (BORROWED or OVERDUE)
+        borrowToReturn = borrows.find((b) => b.id === fine.borrowId && b.status !== 'RETURNED');
+      }
+
+      if (borrowToReturn) {
+        const returned = await borrowApi.return(borrowToReturn.id);
         setBorrows((prev) =>
           prev.map((b) => (b.id === returned.id ? { ...b, ...returned } : b))
         );
-        notify(`"${pendingReturn.book?.title}" returned & fine paid`, 'success');
+        notify(`"${borrowToReturn.book?.title}" returned & fine paid`, 'success');
         setPendingReturn(null);
       } else {
         notify(`Fine of ${formatCurrency(fine.amount)} marked paid`, 'success');
       }
       setModalFine(null);
+      await load();
     } catch (e) {
       notify(e.message || 'Payment failed', 'error');
     } finally {
@@ -285,18 +277,24 @@ export default function AdminFinesReports() {
         prev.map((f) => (f.id === waivedFine.id ? { ...f, ...waivedFine } : f))
       );
 
-      if (pendingReturn) {
-        const returned = await borrowApi.return(pendingReturn.id);
+      let borrowToReturn = pendingReturn;
+      if (!borrowToReturn) {
+        borrowToReturn = borrows.find((b) => b.id === waiveTarget.borrowId && b.status !== 'RETURNED');
+      }
+
+      if (borrowToReturn) {
+        const returned = await borrowApi.return(borrowToReturn.id);
         setBorrows((prev) =>
           prev.map((b) => (b.id === returned.id ? { ...b, ...returned } : b))
         );
-        notify(`"${pendingReturn.book?.title}" returned & fine waived`, 'success');
+        notify(`"${borrowToReturn.book?.title}" returned & fine waived`, 'success');
         setPendingReturn(null);
       } else {
         notify(`Fine waived for ${waiveTarget.user?.name}`, 'success');
       }
       setWaiveTarget(null);
       setModalFine(null);
+      await load();
     } catch (e) {
       notify(e.message || 'Waive failed', 'error');
     } finally {
@@ -304,7 +302,55 @@ export default function AdminFinesReports() {
     }
   };
 
-  // View Fine (already resolved row) — just open modal, no return logic
+  const handleAcceptWaive = async (fine) => {
+    setActing(true);
+    try {
+      const waivedFine = await fineApi.waive(fine.id);
+      setFines((prev) =>
+        prev.map((f) => (f.id === waivedFine.id ? { ...f, ...waivedFine } : f))
+      );
+
+      // Find the borrow associated with this fine by borrowId (not status)
+      let borrowToReturn = pendingReturn;
+      if (!borrowToReturn) {
+        borrowToReturn = borrows.find((b) => b.id === fine.borrowId && b.status !== 'RETURNED');
+      }
+
+      if (borrowToReturn) {
+        const returned = await borrowApi.return(borrowToReturn.id);
+        setBorrows((prev) =>
+          prev.map((b) => (b.id === returned.id ? { ...b, ...returned } : b))
+        );
+        notify(`"${borrowToReturn.book?.title}" returned & fine waived`, 'success');
+        setPendingReturn(null);
+      } else {
+        notify(`Fine waived for ${fine.user?.name || 'member'}`, 'success');
+      }
+      setModalFine(null);
+      await load();
+    } catch (e) {
+      notify(e.message || 'Accept waive failed', 'error');
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const handleDeclineWaive = async (fine) => {
+    setActing(true);
+    try {
+      const declined = await fineApi.declineWaive(fine.id);
+      setFines((prev) =>
+        prev.map((f) => (f.id === declined.id ? { ...f, ...declined } : f))
+      );
+      notify('Waive request declined', 'info');
+      setModalFine(null);
+    } catch (e) {
+      notify(e.message || 'Decline failed', 'error');
+    } finally {
+      setActing(false);
+    }
+  };
+
   const handleViewFine = (fine) => {
     setPendingReturn(null);
     setModalFine(fine);
@@ -315,7 +361,7 @@ export default function AdminFinesReports() {
 
   const overdueChart = [
     { name: '< 3 days', value: overdueStats?.under3Days || 0 },
-    { name: '3–7 days', value: overdueStats?.under7Days || 0 },
+    { name: '3-7 days', value: overdueStats?.under7Days || 0 },
     { name: '> 7 days', value: overdueStats?.over7Days || 0 },
   ];
 
@@ -328,86 +374,39 @@ export default function AdminFinesReports() {
         </p>
       </div>
 
-      {/* Stat strip */}
       <div className="preview-grid-4 mb-5">
-        <StatCard
-          label="Total Collected"
-          value={formatCurrency(fineStats?.totalCollected || 0)}
-          icon={FiCheckCircle}
-          tone="success"
-        />
-        <StatCard
-          label="Pending"
-          value={formatCurrency(fineStats?.pending || 0)}
-          icon={FiClock}
-          tone="warning"
-        />
-        <StatCard
-          label="Waived"
-          value={formatCurrency(fineStats?.waived || 0)}
-          icon={FiSlash}
-          tone="muted"
-        />
-        <StatCard
-          label="Issued This Month"
-          value={formatCurrency(fineStats?.issuedThisMonth || 0)}
-          icon={FiDollarSign}
-          tone="primary"
-        />
+        <StatCard label="Total Collected" value={formatCurrency(fineStats?.totalCollected || 0)} icon={FiCheckCircle} tone="success" />
+        <StatCard label="Pending" value={formatCurrency(fineStats?.pending || 0)} icon={FiClock} tone="warning" />
+        <StatCard label="Waived" value={formatCurrency(fineStats?.waived || 0)} icon={FiSlash} tone="muted" />
+        <StatCard label="Issued This Month" value={formatCurrency(fineStats?.issuedThisMonth || 0)} icon={FiDollarSign} tone="primary" />
       </div>
 
-      {/* Search + Filter pills + Sort */}
       <div className="card-base mb-4">
         <div className="mb-3">
-          <SearchBar
-            value={search}
-            onChange={setSearch}
-            placeholder="Search by book, member, or email..."
-          />
+          <SearchBar value={search} onChange={setSearch} placeholder="Search by book, member, or email..." />
         </div>
-
         <div className="d-flex flex-wrap gap-3 align-items-center justify-content-between">
           <div className="pill-filter">
             {STATUS_FILTERS.map((s) => (
-              <button
-                key={s.value}
-                type="button"
-                className={`pill ${
-                  statusFilter === s.value ? 'pill-active' : ''
-                }`}
-                onClick={() => setStatusFilter(s.value)}
-              >
+              <button key={s.value} type="button" className={`pill ${statusFilter === s.value ? 'pill-active' : ''}`} onClick={() => setStatusFilter(s.value)}>
                 {s.label}
               </button>
             ))}
           </div>
-
           <div className="d-flex align-items-center gap-2">
             <label className="filter-label mb-0">Sort by</label>
-            <select
-              className="form-select form-select-sm"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              style={{ width: 140 }}
-            >
+            <select className="form-select form-select-sm" value={sortBy} onChange={(e) => setSortBy(e.target.value)} style={{ width: 140 }}>
               {SORT_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
+                <option key={o.value} value={o.value}>{o.label}</option>
               ))}
             </select>
           </div>
         </div>
       </div>
 
-      {/* Active Circulation */}
       <h3 className="section-title mb-3">Active Circulation</h3>
       {borrowSlice.length === 0 ? (
-        <EmptyState
-          icon={FiAlertCircle}
-          title="No borrow records match"
-          message="Try changing the filter or search."
-        />
+        <EmptyState icon={FiAlertCircle} title="No borrow records match" message="Try changing the filter or search." />
       ) : (
         <>
           <div className="table-responsive">
@@ -426,48 +425,32 @@ export default function AdminFinesReports() {
               <tbody>
                 {borrowSlice.map((b) => {
                   const statusCls = STATUS_BADGE_CLASS[b.computedStatus] || 'badge-muted';
-                  const canReturn =
-                    b.computedStatus === 'Borrowed' ||
-                    b.computedStatus === 'Overdue';
-                  const hasResolvedFine =
-                    b.computedStatus === 'Fine Paid' ||
-                    b.computedStatus === 'Fine Waived';
-
+                  const canReturn = b.computedStatus === 'Borrowed' || b.computedStatus === 'Overdue';
+                  const hasResolvedFine = b.computedStatus === 'Fine Paid' || b.computedStatus === 'Fine Waived';
                   return (
                     <tr key={b.id}>
                       <td className="text-muted-sm">#{b.id}</td>
                       <td>
-                        <div className="cell-name">{b.book?.title || '—'}</div>
+                        <div className="cell-name">{b.book?.title || '-'}</div>
                         <div className="cell-sub">{b.book?.author}</div>
                       </td>
                       <td>
-                        <div className="cell-name">{b.user?.name || '—'}</div>
+                        <div className="cell-name">{b.user?.name || '-'}</div>
                         <div className="cell-sub">{b.user?.email}</div>
                       </td>
                       <td className="text-muted-sm">{formatDate(b.borrowDate)}</td>
                       <td className="text-muted-sm">{formatDate(b.dueDate)}</td>
                       <td>
-                        <span className={`badge-status ${statusCls}`}>
-                          {b.computedStatus}
-                        </span>
+                        <span className={`badge-status ${statusCls}`}>{b.computedStatus}</span>
                       </td>
                       <td>
                         {canReturn && (
-                          <button
-                            className={`btn-ghost d-inline-flex align-items-center gap-1 ${
-                              b.computedStatus === 'Overdue' ? 'text-danger' : 'text-success'
-                            }`}
-                            onClick={() => handleReturnClick(b)}
-                            disabled={resolving}
-                          >
+                          <button className={`btn-ghost d-inline-flex align-items-center gap-1 ${b.computedStatus === 'Overdue' ? 'text-danger' : 'text-success'}`} onClick={() => handleReturnClick(b)} disabled={resolving}>
                             <FiCornerUpLeft size={14} /> Return
                           </button>
                         )}
                         {hasResolvedFine && (
-                          <button
-                            className="btn-ghost d-inline-flex align-items-center gap-1"
-                            onClick={() => handleViewFine(b.fine)}
-                          >
+                          <button className="btn-ghost d-inline-flex align-items-center gap-1" onClick={() => handleViewFine(b.fine)}>
                             <FiEye size={14} /> View fine
                           </button>
                         )}
@@ -482,19 +465,13 @@ export default function AdminFinesReports() {
         </>
       )}
 
-      {/* Fine History */}
       <div className="section-head mt-5">
         <h3 className="section-title">Fine History</h3>
-        <span className="section-sub">
-          All fines ever issued · {fines.length} total
-        </span>
+        <span className="section-sub">All fines ever issued - {fines.length} total</span>
       </div>
 
       {fines.length === 0 ? (
-        <EmptyState
-          title="No fines issued yet"
-          message="Overdue books with issued fines will appear here."
-        />
+        <EmptyState title="No fines issued yet" message="Overdue books with issued fines will appear here." />
       ) : (
         <>
           <div className="table-responsive">
@@ -513,18 +490,13 @@ export default function AdminFinesReports() {
               </thead>
               <tbody>
                 {fineSlice.map((f) => {
-                  const cls =
-                    f.status === 'PAID'
-                      ? 'badge-muted'
-                      : f.status === 'WAIVED'
-                      ? 'badge-muted'
-                      : 'badge-warning';
+                  const cls = f.status === 'PAID' ? 'badge-muted' : f.status === 'WAIVED' ? 'badge-muted' : 'badge-warning';
                   return (
                     <tr key={f.id}>
                       <td className="text-muted-sm">#{f.id}</td>
-                      <td className="cell-name">{f.book?.title || '—'}</td>
+                      <td className="cell-name">{f.book?.title || '-'}</td>
                       <td>
-                        <div className="cell-name">{f.user?.name || '—'}</div>
+                        <div className="cell-name">{f.user?.name || '-'}</div>
                         <div className="cell-sub">{f.user?.email}</div>
                       </td>
                       <td className="fw-semibold">{formatCurrency(f.amount)}</td>
@@ -532,19 +504,14 @@ export default function AdminFinesReports() {
                         <div className="d-flex flex-column gap-1">
                           <span className={`badge-status ${cls}`}>{f.status}</span>
                           {f.waiveRequested && f.status === 'PENDING' && (
-                            <span
-                              className="badge-status badge-info"
-                              style={{ fontSize: '9px', padding: '1px 6px' }}
-                            >
+                            <span className="badge-status badge-info" style={{ fontSize: '9px', padding: '1px 6px' }}>
                               <FiEdit3 size={9} /> Waive requested
                             </span>
                           )}
                         </div>
                       </td>
                       <td className="text-muted-sm">{formatDate(f.issuedDate)}</td>
-                      <td className="text-muted-sm">
-                        {f.paidDate ? formatDate(f.paidDate) : '—'}
-                      </td>
+                      <td className="text-muted-sm">{f.paidDate ? formatDate(f.paidDate) : '-'}</td>
                       <td>
                         <button className="btn-ghost" onClick={() => handleViewFine(f)}>
                           <FiEye size={14} />
@@ -560,7 +527,6 @@ export default function AdminFinesReports() {
         </>
       )}
 
-      {/* Reports */}
       <div className="section-head mt-5">
         <h3 className="section-title">Reports</h3>
         <span className="section-sub">Library analytics at a glance</span>
@@ -569,26 +535,13 @@ export default function AdminFinesReports() {
       <div className="dashboard-grid-2 mb-4">
         <ListCard title="Most Borrowed" subtitle="Top titles">
           {mostBorrowed.slice(0, 5).map((b, i) => (
-            <RankedListItem
-              key={b.bookId}
-              rank={i + 1}
-              title={b.title}
-              subtitle={b.author}
-              value={b.borrowCount}
-              valueLabel="borrows"
-            />
+            <RankedListItem key={b.bookId || b.title} rank={i + 1} title={b.title} subtitle={b.author} value={b.borrowCount} valueLabel="borrows" />
           ))}
         </ListCard>
 
         <ListCard title="Most Active Members" subtitle="Highest borrow counts">
           {activeMembers.slice(0, 5).map((m, i) => (
-            <RankedListItem
-              key={m.userId}
-              rank={i + 1}
-              title={m.name}
-              value={m.borrowCount}
-              valueLabel="borrows"
-            />
+            <RankedListItem key={m.userId || m.name} rank={i + 1} title={m.name} value={m.borrowCount} valueLabel="borrows" />
           ))}
         </ListCard>
 
@@ -607,16 +560,7 @@ export default function AdminFinesReports() {
         <ChartCard title="Overdue Breakdown" subtitle={`${overdueStats?.total || 0} books overdue`} height={260}>
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
-              <Pie
-                data={overdueChart}
-                dataKey="value"
-                nameKey="name"
-                cx="50%"
-                cy="50%"
-                innerRadius={55}
-                outerRadius={90}
-                paddingAngle={3}
-              >
+              <Pie data={overdueChart} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={55} outerRadius={90} paddingAngle={3}>
                 {overdueChart.map((_, i) => (
                   <Cell key={i} fill={OVERDUE_COLORS[i % OVERDUE_COLORS.length]} />
                 ))}
@@ -628,7 +572,6 @@ export default function AdminFinesReports() {
         </ChartCard>
       </div>
 
-      {/* Fine modal */}
       <FineDetailsModal
         open={!!modalFine}
         onClose={() => {
@@ -640,17 +583,16 @@ export default function AdminFinesReports() {
         acting={acting}
         onPay={handlePay}
         onWaive={(f) => setWaiveTarget(f)}
+        onAcceptWaive={handleAcceptWaive}
+        onDeclineWaive={handleDeclineWaive}
       />
 
-      {/* Waive confirm */}
       <ConfirmDialog
         open={!!waiveTarget}
         onClose={() => setWaiveTarget(null)}
         onConfirm={handleWaiveConfirm}
         title="Waive this fine?"
-        message={`Waive ${formatCurrency(waiveTarget?.amount || 0)} for ${
-          waiveTarget?.user?.name || 'this member'
-        }? This cannot be undone.`}
+        message={`Waive ${formatCurrency(waiveTarget?.amount || 0)} for ${waiveTarget?.user?.name || 'this member'}? This cannot be undone.`}
         confirmLabel="Waive fine"
         tone="danger"
         loading={acting}

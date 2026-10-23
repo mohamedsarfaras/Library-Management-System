@@ -24,12 +24,12 @@ import {
 } from 'recharts';
 import {
   ChartCard,
-  ConfirmDialog,
   EmptyState,
   ErrorState,
   FineDetailsModal,
   ListCard,
   Loading,
+  Pagination,
   RankedListItem,
   SearchBar,
   StatCard,
@@ -40,6 +40,22 @@ import { useNotifications } from '../../context/NotificationContext';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 
 const FINE_COLORS = ['#16a34a', '#d97706', '#94a3b8'];
+
+const STATUS_FILTERS = [
+  { value: '', label: 'All', cls: '' },
+  { value: 'Borrowed', label: 'Borrowed', cls: 'badge-info' },
+  { value: 'Overdue', label: 'Overdue', cls: 'badge-danger' },
+  { value: 'Returned', label: 'Returned', cls: 'badge-success' },
+  { value: 'Fine Paid', label: 'Fine Paid', cls: 'badge-muted' },
+  { value: 'Fine Waived', label: 'Fine Waived', cls: 'badge-muted' },
+];
+
+const SORT_OPTIONS = [
+  { value: 'id', label: 'ID' },
+  { value: 'book', label: 'Book' },
+];
+
+const BORROW_PAGE_SIZE = 8;
 
 const computeRowStatus = (borrow, fine) => {
   if (fine && fine.status === 'PAID') return 'Fine Paid';
@@ -67,10 +83,13 @@ export default function UserFinesReports() {
   const [fines, setFines] = useState([]);
 
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [sortBy, setSortBy] = useState('id');
+  const [borrowPage, setBorrowPage] = useState(1);
+
   const [modalFine, setModalFine] = useState(null);
   const [acting, setActing] = useState(false);
   const [pendingReturn, setPendingReturn] = useState(null);
-  const [waiveTarget, setWaiveTarget] = useState(null);
 
   const load = async () => {
     if (!user?.id) return;
@@ -92,6 +111,8 @@ export default function UserFinesReports() {
 
   useEffect(() => {
     load();
+    window.addEventListener('focus', load);
+    return () => window.removeEventListener('focus', load);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
@@ -101,28 +122,46 @@ export default function UserFinesReports() {
     return m;
   }, [fines]);
 
-  const enrichedBorrows = useMemo(
-    () =>
-      borrows.map((b) => {
-        const fine = fineByBorrow.get(b.id);
-        return { ...b, fine, computedStatus: computeRowStatus(b, fine) };
-      }),
-    [borrows, fineByBorrow]
-  );
+  const enrichedBorrows = useMemo(() => {
+    return borrows.map((b) => {
+      const fine = fineByBorrow.get(b.id);
+      return { ...b, fine, computedStatus: computeRowStatus(b, fine) };
+    });
+  }, [borrows, fineByBorrow]);
 
   const filteredBorrows = useMemo(() => {
     let list = [...enrichedBorrows];
+    if (statusFilter) {
+      list = list.filter((b) => b.computedStatus === statusFilter);
+    }
     if (search.trim()) {
       const s = search.toLowerCase();
-      list = list.filter((b) =>
-        (b.book?.title || '').toLowerCase().includes(s)
+      list = list.filter(
+        (b) =>
+          (b.book?.title || '').toLowerCase().includes(s) ||
+          (b.book?.author || '').toLowerCase().includes(s)
       );
     }
-    list.sort((a, b) => new Date(b.dueDate) - new Date(a.dueDate));
+    list.sort((a, b) => {
+      if (sortBy === 'id') return b.id - a.id;
+      if (sortBy === 'book') {
+        return (a.book?.title || '').localeCompare(b.book?.title || '');
+      }
+      return 0;
+    });
     return list;
-  }, [enrichedBorrows, search]);
+  }, [enrichedBorrows, statusFilter, search, sortBy]);
 
-  // ---- Fine summary stats ----
+  const borrowTotalPages = Math.max(1, Math.ceil(filteredBorrows.length / BORROW_PAGE_SIZE));
+  const borrowSlice = filteredBorrows.slice(
+    (borrowPage - 1) * BORROW_PAGE_SIZE,
+    borrowPage * BORROW_PAGE_SIZE
+  );
+
+  useEffect(() => {
+    setBorrowPage(1);
+  }, [search, statusFilter, sortBy]);
+
   const fineStats = useMemo(() => {
     const pending = fines.filter((f) => f.status === 'PENDING');
     const paid = fines.filter((f) => f.status === 'PAID');
@@ -135,7 +174,6 @@ export default function UserFinesReports() {
     };
   }, [fines]);
 
-  // ---- Reports data ----
   const monthlyBorrowing = useMemo(() => {
     const months = {};
     borrows.forEach((b) => {
@@ -143,8 +181,7 @@ export default function UserFinesReports() {
       const key = d.toLocaleString('en-IN', { month: 'short' });
       months[key] = (months[key] || 0) + 1;
     });
-    // last 6 months in order
-    const order = ['May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const order = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     return order
       .filter((m) => months[m])
       .map((m) => ({ month: m, count: months[m] }));
@@ -164,7 +201,8 @@ export default function UserFinesReports() {
   const topCategories = useMemo(() => {
     const counts = {};
     borrows.forEach((b) => {
-      const c = b.book?.category;
+      // Fallback to flat bookCategory if nested book.category is missing
+      const c = b.book?.category || b.bookCategory;
       if (c) counts[c] = (counts[c] || 0) + 1;
     });
     return Object.entries(counts)
@@ -176,7 +214,7 @@ export default function UserFinesReports() {
   const topAuthors = useMemo(() => {
     const counts = {};
     borrows.forEach((b) => {
-      const a = b.book?.author;
+      const a = b.book?.author || b.bookAuthor;
       if (a) counts[a] = (counts[a] || 0) + 1;
     });
     return Object.entries(counts)
@@ -185,18 +223,19 @@ export default function UserFinesReports() {
       .map(([author, count]) => ({ author, count }));
   }, [borrows]);
 
-  // ---- Handlers ----
   const handleReturnOverdue = async (borrow) => {
     setActing(true);
     try {
-      let fine = borrow.fine;
-      if (!fine) {
-        fine = await fineApi.issueForBorrow(borrow.id);
-        setFines((prev) => [fine, ...prev]);
-        notify(`Fine issued for "${borrow.book?.title}"`, 'info');
+      const refreshedFines = await fineApi.my(user.id);
+      setFines(refreshedFines);
+
+      const newFine = refreshedFines.find((f) => f.borrowId === borrow.id);
+      if (newFine) {
+        setPendingReturn(borrow);
+        setModalFine(newFine);
+      } else {
+        notify(`No fine found`, 'info');
       }
-      setPendingReturn(borrow);
-      setModalFine(fine);
     } catch (e) {
       notify(e.message || 'Could not open fine', 'error');
     } finally {
@@ -207,11 +246,9 @@ export default function UserFinesReports() {
   const handleReturnSimple = async (borrow) => {
     setActing(true);
     try {
-      const updated = await borrowApi.return(borrow.id);
-      setBorrows((prev) =>
-        prev.map((b) => (b.id === updated.id ? { ...b, ...updated } : b))
-      );
+      await borrowApi.return(borrow.id);
       notify(`"${borrow.book?.title}" returned`, 'success');
+      await load();
     } catch (e) {
       notify(e.message || 'Return failed', 'error');
     } finally {
@@ -231,17 +268,22 @@ export default function UserFinesReports() {
       setFines((prev) =>
         prev.map((f) => (f.id === paidFine.id ? { ...f, ...paidFine } : f))
       );
-      if (pendingReturn) {
-        const returned = await borrowApi.return(pendingReturn.id);
-        setBorrows((prev) =>
-          prev.map((b) => (b.id === returned.id ? { ...b, ...returned } : b))
-        );
-        notify(`"${pendingReturn.book?.title}" returned & fine paid`, 'success');
+      
+      let borrowToReturn = pendingReturn;
+      if (!borrowToReturn) {
+        // Find ANY borrow that is not yet returned (BORROWED or OVERDUE)
+        borrowToReturn = borrows.find((b) => b.id === fine.borrowId && b.status !== 'RETURNED');
+      }
+
+      if (borrowToReturn) {
+        await borrowApi.return(borrowToReturn.id);
+        notify(`"${borrowToReturn.book?.title}" returned & fine paid`, 'success');
         setPendingReturn(null);
       } else {
         notify(`Fine of ${formatCurrency(fine.amount)} paid`, 'success');
       }
       setModalFine(null);
+      await load();
     } catch (e) {
       notify(e.message || 'Payment failed', 'error');
     } finally {
@@ -282,128 +324,99 @@ export default function UserFinesReports() {
         </p>
       </div>
 
-      {/* 4 fine cards */}
       <div className="preview-grid-4col mb-5">
-        <StatCard
-          label="Outstanding"
-          value={formatCurrency(fineStats.outstanding)}
-          icon={FiClock}
-          tone="warning"
-        />
-        <StatCard
-          label="Paid"
-          value={formatCurrency(fineStats.paid)}
-          icon={FiCheckCircle}
-          tone="success"
-        />
-        <StatCard
-          label="Waived"
-          value={formatCurrency(fineStats.waived)}
-          icon={FiSlash}
-          tone="muted"
-        />
-        <StatCard
-          label="Total Fines"
-          value={fineStats.totalCount}
-          icon={FiDollarSign}
-          tone="primary"
-        />
-      </div>
-
-      {/* Active Circulation */}
-      <div className="section-head">
-        <h3 className="section-title">Active Circulation</h3>
-        <span className="section-sub">Your borrow records</span>
+        <StatCard label="Outstanding" value={formatCurrency(fineStats.outstanding)} icon={FiClock} tone="warning" />
+        <StatCard label="Paid" value={formatCurrency(fineStats.paid)} icon={FiCheckCircle} tone="success" />
+        <StatCard label="Waived" value={formatCurrency(fineStats.waived)} icon={FiSlash} tone="muted" />
+        <StatCard label="Total Fines" value={fineStats.totalCount} icon={FiDollarSign} tone="primary" />
       </div>
 
       <div className="card-base mb-4">
-        <SearchBar
-          value={search}
-          onChange={setSearch}
-          placeholder="Search by book title..."
-        />
+        <div className="mb-3">
+          <SearchBar value={search} onChange={setSearch} placeholder="Search by book or author..." />
+        </div>
+        <div className="d-flex flex-wrap gap-3 align-items-center justify-content-between">
+          <div className="pill-filter">
+            {STATUS_FILTERS.map((s) => (
+              <button key={s.value} type="button" className={`pill ${statusFilter === s.value ? 'pill-active' : ''}`} onClick={() => setStatusFilter(s.value)}>
+                {s.label}
+              </button>
+            ))}
+          </div>
+          <div className="d-flex align-items-center gap-2">
+            <label className="filter-label mb-0">Sort by</label>
+            <select className="form-select form-select-sm" value={sortBy} onChange={(e) => setSortBy(e.target.value)} style={{ width: 140 }}>
+              {SORT_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </select>
+          </div>
+        </div>
       </div>
 
-      {filteredBorrows.length === 0 ? (
-        <EmptyState
-          icon={FiAlertCircle}
-          title="No borrow records"
-          message="Borrow a book to see it here."
-        />
+      <h3 className="section-title mb-3">Active Circulation</h3>
+      {borrowSlice.length === 0 ? (
+        <EmptyState icon={FiAlertCircle} title="No borrow records match" message="Try changing the filter or search." />
       ) : (
-        <div className="table-responsive">
-          <table className="table-base">
-            <thead>
-              <tr>
-                <th style={{ width: 60 }}>ID</th>
-                <th>Book</th>
-                <th style={{ width: 130 }}>Borrowed</th>
-                <th style={{ width: 130 }}>Due</th>
-                <th style={{ width: 130 }}>Status</th>
-                <th style={{ width: 160 }}>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredBorrows.map((b) => {
-                const cls = STATUS_BADGE_CLASS[b.computedStatus] || 'badge-muted';
-                const canReturn =
-                  b.computedStatus === 'Borrowed' || b.computedStatus === 'Overdue';
-                const hasResolvedFine =
-                  b.computedStatus === 'Fine Paid' || b.computedStatus === 'Fine Waived';
-                return (
-                  <tr key={b.id}>
-                    <td className="text-muted-sm">#{b.id}</td>
-                    <td>
-                      <div className="cell-name">{b.book?.title || '—'}</div>
-                      <div className="cell-sub">{b.book?.author}</div>
-                    </td>
-                    <td className="text-muted-sm">{formatDate(b.borrowDate)}</td>
-                    <td className="text-muted-sm">{formatDate(b.dueDate)}</td>
-                    <td>
-                      <span className={`badge-status ${cls}`}>{b.computedStatus}</span>
-                    </td>
-                    <td>
-                      {canReturn && (
-                        <button
-                          className={`btn-ghost d-inline-flex align-items-center gap-1 ${
-                            b.computedStatus === 'Overdue'
-                              ? 'text-danger'
-                              : 'text-success'
-                          }`}
-                          onClick={() => handleReturnClick(b)}
-                          disabled={acting}
-                        >
-                          <FiCornerUpLeft size={14} /> Return
-                        </button>
-                      )}
-                      {hasResolvedFine && (
-                        <button
-                          className="btn-ghost d-inline-flex align-items-center gap-1"
-                          onClick={() => handleViewFine(b.fine)}
-                        >
-                          <FiEye size={14} /> View fine
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <>
+          <div className="table-responsive">
+            <table className="table-base">
+              <thead>
+                <tr>
+                  <th style={{ width: 60 }}>ID</th>
+                  <th>Book</th>
+                  <th style={{ width: 130 }}>Borrowed</th>
+                  <th style={{ width: 130 }}>Due</th>
+                  <th style={{ width: 130 }}>Status</th>
+                  <th style={{ width: 160 }}>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {borrowSlice.map((b) => {
+                  const cls = STATUS_BADGE_CLASS[b.computedStatus] || 'badge-muted';
+                  const canReturn = b.computedStatus === 'Borrowed' || b.computedStatus === 'Overdue';
+                  const hasResolvedFine = b.computedStatus === 'Fine Paid' || b.computedStatus === 'Fine Waived';
+                  return (
+                    <tr key={b.id}>
+                      <td className="text-muted-sm">#{b.id}</td>
+                      <td>
+                        <div className="cell-name">{b.book?.title || '-'}</div>
+                        <div className="cell-sub">{b.book?.author}</div>
+                      </td>
+                      <td className="text-muted-sm">{formatDate(b.borrowDate)}</td>
+                      <td className="text-muted-sm">{formatDate(b.dueDate)}</td>
+                      <td>
+                        <span className={`badge-status ${cls}`}>{b.computedStatus}</span>
+                      </td>
+                      <td>
+                        {canReturn && (
+                          <button className={`btn-ghost d-inline-flex align-items-center gap-1 ${b.computedStatus === 'Overdue' ? 'text-danger' : 'text-success'}`} onClick={() => handleReturnClick(b)} disabled={acting}>
+                            <FiCornerUpLeft size={14} /> Return
+                          </button>
+                        )}
+                        {hasResolvedFine && (
+                          <button className="btn-ghost d-inline-flex align-items-center gap-1" onClick={() => handleViewFine(b.fine)}>
+                            <FiEye size={14} /> View fine
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <Pagination page={borrowPage} totalPages={borrowTotalPages} onChange={setBorrowPage} />
+        </>
       )}
 
-      {/* Fine History */}
       <div className="section-head mt-5">
         <h3 className="section-title">Fine History</h3>
-        <span className="section-sub">All your fines · {fines.length} total</span>
+        <span className="section-sub">All your fines - {fines.length} total</span>
       </div>
 
       {fines.length === 0 ? (
-        <EmptyState
-          title="No fines"
-          message="You're all clear — no fines on record."
-        />
+        <EmptyState title="No fines" message="You're all clear - no fines on record." />
       ) : (
         <div className="table-responsive">
           <table className="table-base">
@@ -420,34 +433,24 @@ export default function UserFinesReports() {
             </thead>
             <tbody>
               {fines.map((f) => {
-                const cls =
-                  f.status === 'PAID'
-                    ? 'badge-muted'
-                    : f.status === 'WAIVED'
-                    ? 'badge-muted'
-                    : 'badge-warning';
+                const cls = f.status === 'PAID' ? 'badge-muted' : f.status === 'WAIVED' ? 'badge-muted' : 'badge-warning';
                 return (
                   <tr key={f.id}>
                     <td className="text-muted-sm">#{f.id}</td>
-                    <td className="cell-name">{f.book?.title || '—'}</td>
+                    <td className="cell-name">{f.book?.title || '-'}</td>
                     <td className="fw-semibold">{formatCurrency(f.amount)}</td>
                     <td>
                       <div className="d-flex flex-column gap-1">
                         <span className={`badge-status ${cls}`}>{f.status}</span>
                         {f.waiveRequested && f.status === 'PENDING' && (
-                          <span
-                            className="badge-status badge-info"
-                            style={{ fontSize: '9px', padding: '1px 6px' }}
-                          >
+                          <span className="badge-status badge-info" style={{ fontSize: '9px', padding: '1px 6px' }}>
                             <FiEdit3 size={9} /> Waive requested
                           </span>
                         )}
                       </div>
                     </td>
                     <td className="text-muted-sm">{formatDate(f.issuedDate)}</td>
-                    <td className="text-muted-sm">
-                      {f.paidDate ? formatDate(f.paidDate) : '—'}
-                    </td>
+                    <td className="text-muted-sm">{f.paidDate ? formatDate(f.paidDate) : '-'}</td>
                     <td>
                       <button className="btn-ghost" onClick={() => handleViewFine(f)}>
                         <FiEye size={14} />
@@ -461,7 +464,6 @@ export default function UserFinesReports() {
         </div>
       )}
 
-      {/* Reports — row 1: Monthly + Fine Overview; row 2: Categories + Authors */}
       <div className="section-head mt-5">
         <h3 className="section-title">Reports</h3>
         <span className="section-sub">Your reading analytics</span>
@@ -473,36 +475,11 @@ export default function UserFinesReports() {
             <EmptyState title="No borrow data yet" />
           ) : (
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={monthlyBorrowing}
-                margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
-              >
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  stroke="var(--color-border)"
-                  vertical={false}
-                />
-                <XAxis
-                  dataKey="month"
-                  stroke="var(--color-text-muted)"
-                  fontSize={12}
-                  tickLine={false}
-                  axisLine={false}
-                />
-                <YAxis
-                  stroke="var(--color-text-muted)"
-                  fontSize={12}
-                  tickLine={false}
-                  axisLine={false}
-                />
-                <Tooltip
-                  contentStyle={{
-                    borderRadius: 8,
-                    border: '1px solid var(--color-border)',
-                    fontSize: 12,
-                  }}
-                  cursor={{ fill: 'var(--color-surface-2)' }}
-                />
+              <BarChart data={monthlyBorrowing} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" vertical={false} />
+                <XAxis dataKey="month" stroke="var(--color-text-muted)" fontSize={12} tickLine={false} axisLine={false} />
+                <YAxis stroke="var(--color-text-muted)" fontSize={12} tickLine={false} axisLine={false} />
+                <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid var(--color-border)', fontSize: 12 }} cursor={{ fill: 'var(--color-surface-2)' }} />
                 <Bar dataKey="count" fill="var(--color-primary)" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
@@ -515,27 +492,12 @@ export default function UserFinesReports() {
           ) : (
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
-                <Pie
-                  data={fineOverview}
-                  dataKey="value"
-                  nameKey="name"
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={55}
-                  outerRadius={90}
-                  paddingAngle={3}
-                >
+                <Pie data={fineOverview} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={55} outerRadius={90} paddingAngle={3}>
                   {fineOverview.map((_, i) => (
                     <Cell key={i} fill={FINE_COLORS[i % FINE_COLORS.length]} />
                   ))}
                 </Pie>
-                <Tooltip
-                  contentStyle={{
-                    borderRadius: 8,
-                    border: '1px solid var(--color-border)',
-                    fontSize: 12,
-                  }}
-                />
+                <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid var(--color-border)', fontSize: 12 }} />
                 <Legend wrapperStyle={{ fontSize: 11 }} iconType="circle" />
               </PieChart>
             </ResponsiveContainer>
@@ -547,13 +509,7 @@ export default function UserFinesReports() {
             <EmptyState title="No category data yet" />
           ) : (
             topCategories.map((c, i) => (
-              <RankedListItem
-                key={c.category}
-                rank={i + 1}
-                title={c.category}
-                value={c.count}
-                valueLabel="borrows"
-              />
+              <RankedListItem key={c.category} rank={i + 1} title={c.category} value={c.count} valueLabel="borrows" />
             ))
           )}
         </ListCard>
@@ -563,19 +519,12 @@ export default function UserFinesReports() {
             <EmptyState title="No author data yet" />
           ) : (
             topAuthors.map((a, i) => (
-              <RankedListItem
-                key={a.author}
-                rank={i + 1}
-                title={a.author}
-                value={a.count}
-                valueLabel="borrows"
-              />
+              <RankedListItem key={a.author} rank={i + 1} title={a.author} value={a.count} valueLabel="borrows" />
             ))
           )}
         </ListCard>
       </div>
 
-      {/* Fine modal — user mode */}
       <FineDetailsModal
         open={!!modalFine}
         onClose={() => {
@@ -589,14 +538,7 @@ export default function UserFinesReports() {
         onRequestWaive={handleRequestWaive}
       />
 
-      {/* Waive confirm not needed for user (request-only) */}
-      <ConfirmDialog
-        open={!!waiveTarget}
-        onClose={() => setWaiveTarget(null)}
-        onConfirm={() => {}}
-        title=""
-        message=""
-      />
+      {/* Empty ConfirmDialog removed */}
     </div>
   );
 }

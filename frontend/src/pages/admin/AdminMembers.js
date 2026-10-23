@@ -54,7 +54,6 @@ export default function AdminMembers() {
     setLoading(true);
     setError('');
     try {
-      // Fetch all users — both USER and ADMIN.
       const list = await memberApi.list({ search, status: statusFilter });
       setMembers(list);
     } catch (e) {
@@ -69,8 +68,6 @@ export default function AdminMembers() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, statusFilter]);
 
-  // Refetch when the window regains focus so fine/borrow changes made on other
-  // pages are reflected without a hard reload.
   useEffect(() => {
     const onFocus = () => fetchMembers();
     window.addEventListener('focus', onFocus);
@@ -78,7 +75,6 @@ export default function AdminMembers() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, statusFilter]);
 
-  // Everyone appears in the members table (admins included).
   const sortedMembers = useMemo(() => {
     return [...members].sort((a, b) => a.id - b.id);
   }, [members]);
@@ -100,10 +96,10 @@ export default function AdminMembers() {
   }, [members]);
 
   const isSelf = (m) => m?.email === currentUser?.email;
+  const isRootAdmin = (m) => m?.email === 'administrator@test.com';
   const isLastAdmin = staff.length <= 1;
   const currentUserId = currentUser?.id ?? members.find((m) => m.email === currentUser?.email)?.id;
 
-  // ---------- activate/deactivate ----------
   const handleToggleConfirm = async () => {
     if (!toggleTarget) return;
     setToggling(true);
@@ -128,7 +124,6 @@ export default function AdminMembers() {
 
   const openToggle = (member, activate) => setToggleTarget({ member, activate });
 
-  // ---------- promote ----------
   const handlePromoteConfirm = async () => {
     if (!promoteTarget) return;
     setPromoting(true);
@@ -145,7 +140,6 @@ export default function AdminMembers() {
     }
   };
 
-  // ---------- demote ----------
   const handleDemoteConfirm = async () => {
     if (!demoteTarget) return;
     setDemoting(true);
@@ -172,7 +166,6 @@ export default function AdminMembers() {
         </div>
       </div>
 
-      {/* Stats strip */}
       <div className="preview-grid-4 mb-4">
         <StatCard label="Total Members" value={stats.total} icon={FiUsers} tone="primary" />
         <StatCard label="Active" value={stats.active} icon={FiUserCheck} tone="success" />
@@ -185,7 +178,6 @@ export default function AdminMembers() {
         />
       </div>
 
-      {/* Search + Filters */}
       <div className="card-base mb-4">
         <div className="mb-3">
           <SearchBar
@@ -203,7 +195,6 @@ export default function AdminMembers() {
         />
       </div>
 
-      {/* Members table — includes admins */}
       {loading ? (
         <Loading label="Loading members..." />
       ) : error ? (
@@ -238,6 +229,7 @@ export default function AdminMembers() {
                   ? 'row-warning'
                   : '';
                 const self = isSelf(m);
+                const root = isRootAdmin(m);
                 return (
                   <tr key={m.id} className={rowClass}>
                     <td className="text-muted-sm">#{m.id}</td>
@@ -246,6 +238,9 @@ export default function AdminMembers() {
                         {m.name}
                         {self && (
                           <span className="badge-status badge-info ms-2">You</span>
+                        )}
+                        {root && (
+                          <span className="badge-status badge-warning ms-2">Root</span>
                         )}
                       </div>
                       <div className="cell-sub">
@@ -294,7 +289,7 @@ export default function AdminMembers() {
                         >
                           <FiEye size={14} />
                         </button>
-                        {!self &&
+                        {!self && !root &&
                           (m.active ? (
                             <button
                               className="btn-ghost text-danger"
@@ -322,7 +317,6 @@ export default function AdminMembers() {
         </div>
       )}
 
-      {/* Staff & Admins section */}
       <div className="mt-5">
         <div className="section-head">
           <div>
@@ -349,7 +343,8 @@ export default function AdminMembers() {
           <div className="staff-grid">
             {staff.map((s) => {
               const self = isSelf(s);
-              const canRevoke = !self && !isLastAdmin;
+              const root = isRootAdmin(s);
+              const canRevoke = !self && !isLastAdmin && !root;
               return (
                 <div key={s.id} className="staff-card">
                   <div className="staff-avatar">
@@ -366,6 +361,9 @@ export default function AdminMembers() {
                       {self && (
                         <span className="badge-status badge-info ms-2">You</span>
                       )}
+                      {root && (
+                        <span className="badge-status badge-warning ms-2">Root</span>
+                      )}
                     </div>
                     <div className="staff-email">{s.email}</div>
                   </div>
@@ -375,7 +373,9 @@ export default function AdminMembers() {
                     onClick={() => setDemoteTarget(s)}
                     disabled={!canRevoke}
                     title={
-                      self
+                      root
+                        ? "The root administrator cannot be demoted"
+                        : self
                         ? "You can't revoke your own admin access"
                         : isLastAdmin
                         ? 'Cannot remove the last remaining admin'
@@ -391,7 +391,6 @@ export default function AdminMembers() {
         )}
       </div>
 
-      {/* Member details modal */}
       <MemberDetailsModal
         open={!!selected}
         onClose={() => setSelected(null)}
@@ -399,7 +398,6 @@ export default function AdminMembers() {
         onToggleStatus={(m, activate) => openToggle(m, activate)}
       />
 
-      {/* Promote picker */}
       <PromoteMemberModal
         open={promoteOpen}
         onClose={() => setPromoteOpen(false)}
@@ -407,7 +405,6 @@ export default function AdminMembers() {
         excludeIds={staff.map((s) => s.id)}
       />
 
-      {/* Promote confirm */}
       <ConfirmDialog
         open={!!promoteTarget}
         onClose={() => setPromoteTarget(null)}
@@ -419,7 +416,6 @@ export default function AdminMembers() {
         loading={promoting}
       />
 
-      {/* Demote confirm */}
       <ConfirmDialog
         open={!!demoteTarget}
         onClose={() => setDemoteTarget(null)}
@@ -431,7 +427,6 @@ export default function AdminMembers() {
         loading={demoting}
       />
 
-      {/* Toggle status confirm */}
       <ConfirmDialog
         open={!!toggleTarget}
         onClose={() => setToggleTarget(null)}

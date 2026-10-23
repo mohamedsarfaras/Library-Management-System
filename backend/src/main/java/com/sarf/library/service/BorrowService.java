@@ -4,16 +4,20 @@ import com.sarf.library.dto.BorrowRequest;
 import com.sarf.library.dto.BorrowResponse;
 import com.sarf.library.entity.Book;
 import com.sarf.library.entity.Borrow;
+import com.sarf.library.entity.Fine;
 import com.sarf.library.entity.User;
 import com.sarf.library.enums.BorrowStatus;
+import com.sarf.library.enums.FineStatus;
 import com.sarf.library.repository.BookRepository;
 import com.sarf.library.repository.BorrowRepository;
+import com.sarf.library.repository.FineRepository;
 import com.sarf.library.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 @Service
@@ -22,6 +26,7 @@ public class BorrowService {
     private final BorrowRepository borrowRepository;
     private final BookRepository bookRepository;
     private final UserRepository userRepository;
+    private final FineRepository fineRepository;
 
     @Value("${app.borrow.limit:5}")
     private int borrowLimit;
@@ -29,12 +34,20 @@ public class BorrowService {
     @Value("${app.borrow.days:14}")
     private int borrowDays;
 
+    @Value("${app.fine.perDay:10}")
+    private double finePerDay;
+
+    @Value("${app.fine.max:500}")
+    private double fineMax;
+
     public BorrowService(BorrowRepository borrowRepository,
                          BookRepository bookRepository,
-                         UserRepository userRepository) {
+                         UserRepository userRepository,
+                         FineRepository fineRepository) {
         this.borrowRepository = borrowRepository;
         this.bookRepository = bookRepository;
         this.userRepository = userRepository;
+        this.fineRepository = fineRepository;
     }
 
     // ===== BORROW =====
@@ -69,7 +82,6 @@ public class BorrowService {
             throw new RuntimeException("You have already borrowed this book");
         }
 
-        // Decrease available quantity
         book.setAvailableQty(book.getAvailableQty() - 1);
         bookRepository.save(book);
 
@@ -99,6 +111,9 @@ public class BorrowService {
             throw new RuntimeException("Book already returned");
         }
 
+        // Auto-issue fine if overdue and none exists yet (before marking returned)
+        ensureOverdueFine(borrow);
+
         Book book = borrow.getBook();
         book.setAvailableQty(book.getAvailableQty() + 1);
         bookRepository.save(book);
@@ -110,21 +125,49 @@ public class BorrowService {
     }
 
     // ===== LIST =====
+    @Transactional
     public List<BorrowResponse> myBorrows(String userEmail) {
         User user = userRepository.findByEmail(userEmail)
                 .orElseThrow(() -> new RuntimeException("User not found"));
-        return borrowRepository.findByUserIdOrderByBorrowDateDesc(user.getId())
-                .stream().map(this::toResponse).toList();
+        List<Borrow> list = borrowRepository.findByUserIdOrderByBorrowDateDesc(user.getId());
+        // Lazy auto-issue: any overdue borrow without a fine gets one now
+        list.forEach(this::ensureOverdueFine);
+        return list.stream().map(this::toResponse).toList();
     }
 
+    @Transactional
     public List<BorrowResponse> allBorrows() {
-        return borrowRepository.findAll()
-                .stream().map(this::toResponse).toList();
+        List<Borrow> list = borrowRepository.findAll();
+        list.forEach(this::ensureOverdueFine);
+        return list.stream().map(this::toResponse).toList();
+    }
+
+    // ===== AUTO-ISSUE =====
+    // Idempotent: if the borrow is overdue and has no fine, create one.
+    // Called lazily on reads and eagerly on return.
+    private void ensureOverdueFine(Borrow borrow) {
+        if (borrow.getStatus() != BorrowStatus.BORROWED) return;
+        if (borrow.getDueDate() == null) return;
+        LocalDate today = LocalDate.now();
+        if (!today.isAfter(borrow.getDueDate())) return; // not overdue
+        if (fineRepository.existsByBorrowId(borrow.getId())) return; // already has a fine
+
+        long overdueDays = ChronoUnit.DAYS.between(borrow.getDueDate(), today);
+        double amount = Math.min(overdueDays * finePerDay, fineMax);
+
+        Fine fine = Fine.builder()
+                .user(borrow.getUser())
+                .borrow(borrow)
+                .amount(amount)
+                .reason("Overdue by " + overdueDays + " day(s)")
+                .status(FineStatus.PENDING)
+                .waiveRequested(false)
+                .build();
+        fineRepository.save(fine);
     }
 
     // ===== MAPPER =====
     private BorrowResponse toResponse(Borrow b) {
-        // Mark overdue dynamically on response
         BorrowStatus status = b.getStatus();
         if (status == BorrowStatus.BORROWED
                 && b.getDueDate() != null
@@ -137,6 +180,7 @@ public class BorrowService {
                 .bookId(b.getBook().getId())
                 .bookTitle(b.getBook().getTitle())
                 .bookAuthor(b.getBook().getAuthor())
+                .bookCategory(b.getBook().getCategory()) // <--- FIXED
                 .userId(b.getUser().getId())
                 .userName(b.getUser().getName())
                 .userEmail(b.getUser().getEmail())

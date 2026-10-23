@@ -18,5 +18,8 @@ public class BookResponse {
     private Integer availableQty;
     private String description;
     private String coverUrl;
+    private String publisher;
+    private Integer publicationYear;
+    private String language;
     private Boolean active;
 }

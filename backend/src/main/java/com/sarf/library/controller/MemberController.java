@@ -1,8 +1,10 @@
 package com.sarf.library.controller;
 
 import com.sarf.library.dto.MemberResponse;
+import com.sarf.library.enums.Role;
 import com.sarf.library.service.MemberService;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -35,5 +37,19 @@ public class MemberController {
     @PutMapping("/{id}/deactivate")
     public ResponseEntity<MemberResponse> deactivate(@PathVariable Long id) {
         return ResponseEntity.ok(memberService.setActive(id, false));
+    }
+
+    @PutMapping("/{id}/role")
+    public ResponseEntity<MemberResponse> changeRole(Authentication auth,
+                                                     @PathVariable Long id,
+                                                     @RequestBody RoleRequest req) {
+        return ResponseEntity.ok(memberService.changeRole(id, req.getRole(), auth.getName()));
+    }
+
+    // Inner DTO for the role request body
+    public static class RoleRequest {
+        private Role role;
+        public Role getRole() { return role; }
+        public void setRole(Role role) { this.role = role; }
     }
 }

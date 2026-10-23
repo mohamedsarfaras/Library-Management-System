@@ -1,61 +1,29 @@
-// Real: GET /api/wishlist, POST /api/wishlist/:bookId, DELETE /api/wishlist/:bookId
-import { mockWishlist } from '../mock/wishlist';
-import { mockBooks } from '../mock/books';
-import { delay } from '../mock/delay';
+import { client } from './client';
 
-let wishlist = [...mockWishlist];
-
-const hydrate = (w) => {
-  const book = mockBooks.find((b) => b.id === w.bookId);
-  return {
-    id: w.id,
-    bookId: w.bookId,
-    bookTitle: book?.title,
-    bookAuthor: book?.author,
-    bookCategory: book?.category,
-    bookCoverUrl: book?.coverUrl,
-    availableQty: book?.availableQty ?? 0,
-    addedAt: w.addedAt,
-  };
-};
-
+// Backend returns the EXACT shape the mock did:
+//   { id, bookId, bookTitle, bookAuthor, bookCategory, bookCoverUrl, availableQty, addedAt }
+// No adapter needed — pass through.
 export const wishlistApi = {
-  async my(userId) {
-    await delay();
-    return wishlist
-      .filter((w) => w.userId === userId)
-      .map(hydrate)
-      .sort((a, b) => new Date(b.addedAt) - new Date(a.addedAt));
+  async my(_userId) {
+    const res = await client.get('/api/wishlist');
+    const list = Array.isArray(res.data) ? res.data : [];
+    return list.sort((a, b) => new Date(b.addedAt) - new Date(a.addedAt));
   },
 
-  async add(userId, bookId) {
-    await delay();
-    if (wishlist.some((w) => w.userId === userId && w.bookId === Number(bookId))) {
-      throw new Error('Book already in wishlist');
-    }
-    const w = {
-      id: Math.max(0, ...wishlist.map((x) => x.id)) + 1,
-      userId,
-      bookId: Number(bookId),
-      addedAt: new Date().toISOString(),
-    };
-    wishlist = [w, ...wishlist];
-    return hydrate(w);
+  async add(_userId, bookId) {
+    const res = await client.post(`/api/wishlist/${bookId}`);
+    return res.data;
   },
 
-  async remove(userId, bookId) {
-    await delay();
-    const before = wishlist.length;
-    wishlist = wishlist.filter(
-      (w) => !(w.userId === userId && w.bookId === Number(bookId))
-    );
-    if (wishlist.length === before) throw new Error('Not in wishlist');
+  async remove(_userId, bookId) {
+    await client.delete(`/api/wishlist/${bookId}`);
     return { ok: true };
   },
 
-  async has(userId, bookId) {
-    return wishlist.some(
-      (w) => w.userId === userId && w.bookId === Number(bookId)
-    );
+  async has(_userId, bookId) {
+    // No backend endpoint — resolve from my()
+    const res = await client.get('/api/wishlist');
+    const list = Array.isArray(res.data) ? res.data : [];
+    return list.some((w) => w.bookId === Number(bookId));
   },
 };

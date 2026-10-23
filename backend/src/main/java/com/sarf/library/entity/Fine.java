@@ -47,9 +47,15 @@ public class Fine {
     @Column
     private LocalDateTime paidDate;
 
+    // User-requested waive flag. Set true when a user requests a waive;
+    // cleared when the fine transitions to PAID or WAIVED.
+    @Column(nullable = false)
+    private Boolean waiveRequested = false;
+
     @PrePersist
     protected void onCreate() {
         if (this.issuedDate == null) this.issuedDate = LocalDateTime.now();
         if (this.status == null) this.status = FineStatus.PENDING;
+        if (this.waiveRequested == null) this.waiveRequested = false;
     }
 }
