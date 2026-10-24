@@ -1,4 +1,4 @@
-import { FiCheckCircle, FiAlertCircle } from 'react-icons/fi';
+import { FiCheckCircle, FiAlertCircle, FiInfo } from 'react-icons/fi';
 import { useNotifications } from '../context/NotificationContext';
 
 const ICONS = {
