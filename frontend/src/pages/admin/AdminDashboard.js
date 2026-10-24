@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import {
   FiBook,
   FiUsers,
@@ -30,10 +30,12 @@ import {
 } from '../../components';
 import { borrowApi, fineApi, reportApi } from '../../api';
 import { formatCurrency } from '../../utils/formatters';
+import { useNotifications } from '../../context/NotificationContext';
 
 const PIE_COLORS = ['#4f46e5', '#0d9488', '#f59e0b', '#ef4444', '#0284c7', '#8b5cf6'];
 
 export default function AdminDashboard() {
+  const { notify } = useNotifications();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [stats, setStats] = useState(null);
@@ -79,66 +81,85 @@ export default function AdminDashboard() {
     load();
   }, []);
 
+    // Alert admin of pending waive requests once per load
+  const hasAlerted = useRef(false);
+  useEffect(() => {
+    if (fines.length > 0 && !hasAlerted.current) {
+      const pendingWaives = fines.filter((f) => f.waiveRequested && f.status === 'PENDING');
+      if (pendingWaives.length > 0) {
+        hasAlerted.current = true;
+        notify(`You have ${pendingWaives.length} pending waive request(s)`, 'info');
+      }
+    }
+  }, [fines, notify]);
+
   // 2. DYNAMIC REFRESH: Reload when window gains focus (switching tabs back to app)
   useEffect(() => {
     window.addEventListener('focus', load);
     return () => window.removeEventListener('focus', load);
   }, []);
 
+  //Recent Activity
   const activities = useMemo(() => {
     const list = [];
+    const adminName = 'Admin'; // You can replace with currentUser.name if you import AuthContext
 
-    borrows.slice(0, 20).forEach((b) => {
-      list.push({
-        type: 'borrow',
-        title: b.book?.title,
-        subtitle: `${b.user?.name || 'Member'} borrowed`,
-        date: b.borrowDate,
+    // Borrows and Returns
+    borrows.forEach((b) => {
+      list.push({ 
+        type: 'borrow', 
+        title: b.book?.title, 
+        subtitle: `${b.user?.name || 'Member'} borrowed`, 
+        date: b.borrowDate 
       });
       if (b.status === 'RETURNED' && b.returnDate) {
-        list.push({
-          type: 'return',
-          title: b.book?.title,
-          subtitle: `Returned by ${b.user?.name || 'member'}`,
-          date: b.returnDate,
+        list.push({ 
+          type: 'return', 
+          title: b.book?.title, 
+          subtitle: `${b.user?.name || 'Member'} returned`, 
+          date: b.returnDate 
         });
       }
     });
 
-    fines.slice(0, 20).forEach((f) => {
-      list.push({
-        type: 'fine_issued',
-        title: f.book?.title,
-        subtitle: `Fine issued to ${f.user?.name || 'member'} . ${formatCurrency(f.amount)}`,
-        date: f.issuedDate,
+    // Fines and Waives
+    fines.forEach((f) => {
+      list.push({ 
+        type: 'fine_issued', 
+        title: f.book?.title, 
+        subtitle: `Issued to ${f.user?.name || 'Member'} - ${formatCurrency(f.amount)}`, 
+        date: f.issuedDate 
       });
+
       if (f.status === 'PAID' && f.paidDate) {
-        list.push({
-          type: 'fine_paid',
-          title: f.book?.title,
-          subtitle: `${f.user?.name || 'Member'} paid ${formatCurrency(f.amount)}`,
-          date: f.paidDate,
+        list.push({ 
+          type: 'fine_paid', 
+          title: f.book?.title, 
+          subtitle: `${f.user?.name || 'Member'} paid ${formatCurrency(f.amount)}`, 
+          date: f.paidDate 
         });
       }
+
       if (f.status === 'WAIVED') {
-        list.push({
-          type: 'fine_waived',
-          title: f.book?.title,
-          subtitle: `Waived for ${f.user?.name || 'member'}`,
-          date: f.issuedDate,
+        list.push({ 
+          type: 'fine_waived', 
+          title: f.book?.title, 
+          subtitle: `${adminName} waived fine for ${f.user?.name || 'Member'}`, 
+          date: f.issuedDate // using issuedDate as fallback since waivedDate isn't stored
         });
       }
+
       if (f.waiveRequested) {
-        list.push({
-          type: 'waive_request',
-          title: f.book?.title,
-          subtitle: `${f.user?.name || 'Member'} requested waive`,
-          date: f.issuedDate,
+        list.push({ 
+          type: 'waive_request', 
+          title: f.book?.title, 
+          subtitle: `${f.user?.name || 'Member'} requested waive`, 
+          date: f.issuedDate 
         });
       }
     });
 
-    return list.sort((a, b) => new Date(b.date) - new Date(a.date));
+    return list;
   }, [borrows, fines]);
 
   if (loading) return <Loading label="Loading dashboard..." />;

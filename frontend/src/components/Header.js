@@ -1,6 +1,6 @@
-import { useState, useRef, useEffect, useMemo } from 'react';
-import { useLocation, useNavigate, Link } from 'react-router-dom';
-import { FiMenu, FiSearch, FiLogOut, FiUser, FiBook, FiX } from 'react-icons/fi';
+import { useState, useRef, useEffect } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { FiSearch, FiLogOut, FiUser, FiBook, FiX } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
 import NotificationDropdown from './NotificationDropdown';
 import HeartDropdown from './HeartDropdown';
@@ -18,7 +18,7 @@ const TITLES = {
   '/settings': 'Settings',
 };
 
-export default function Header({ onMenuClick }) {
+export default function Header() {
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -34,7 +34,6 @@ export default function Header({ onMenuClick }) {
 
   const title = TITLES[location.pathname] || 'Library';
 
-  // Reset search on route change
   useEffect(() => {
     setQuery('');
     setResults([]);
@@ -54,7 +53,6 @@ export default function Header({ onMenuClick }) {
     return () => document.removeEventListener('mousedown', onClick);
   }, []);
 
-  // Debounced search
   useEffect(() => {
     if (!query.trim()) {
       setResults([]);
@@ -84,7 +82,8 @@ export default function Header({ onMenuClick }) {
     setShowResults(false);
     setQuery('');
     const base = user?.role === 'ADMIN' ? '/admin/books' : '/user/books';
-    navigate(base, { state: { highlightBookId: book.id } });
+    // Navigate and pass state to trigger the modal
+    navigate(base, { state: { openBookId: book.id } });
   };
 
   const initials = (user?.name || 'U')
@@ -97,13 +96,7 @@ export default function Header({ onMenuClick }) {
   return (
     <header className="header">
       <div className="header-left">
-        <button
-          className="icon-btn header-menu-btn"
-          onClick={onMenuClick}
-          aria-label="Menu"
-        >
-          <FiMenu size={20} />
-        </button>
+        {/* Removed the menu button completely */}
         <h2 className="header-title">{title}</h2>
       </div>
 

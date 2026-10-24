@@ -1,6 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { WishlistProvider } from './context/WishlistContext';
 import { SettingsProvider } from './context/SettingsContext';
 import { NotificationProvider } from './context/NotificationContext';
@@ -36,13 +36,23 @@ function DynamicPage({ children }) {
   return <div key={key}>{children}</div>;
 }
 
+// Wrapper to reset notifications when the user changes
+function NotificationWrapper({ children }) {
+  const { user } = useAuth();
+  return (
+    <NotificationProvider key={user?.id || 'logged-out'}>
+      {children}
+    </NotificationProvider>
+  );
+}
+
 export default function App() {
   return (
     <BrowserRouter>
       <SettingsProvider>
         <AuthProvider>
           <WishlistProvider>
-            <NotificationProvider>
+            <NotificationWrapper>
               <Routes>
                 <Route element={<AuthLayout />}>
                   <Route path="/signin" element={<SignIn />} />
@@ -78,7 +88,7 @@ export default function App() {
               </Routes>
 
               <ToastStack />
-            </NotificationProvider>
+            </NotificationWrapper>
           </WishlistProvider>
         </AuthProvider>
       </SettingsProvider>

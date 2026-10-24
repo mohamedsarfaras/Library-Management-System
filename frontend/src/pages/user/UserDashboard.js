@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   FiBookOpen,
@@ -20,12 +20,13 @@ import {
 } from '../../components';
 import { useAuth } from '../../context/AuthContext';
 import { borrowApi, fineApi, wishlistApi } from '../../api';
-import { formatCurrency, formatDate, isOverdue } from '../../utils/formatters';
+import { formatCurrency, isOverdue } from '../../utils/formatters';
+import { useNotifications } from '../../context/NotificationContext';
 
 export default function UserDashboard() {
   const { user } = useAuth();
   const navigate = useNavigate();
-
+  const { notify } = useNotifications();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [borrows, setBorrows] = useState([]);
@@ -57,12 +58,44 @@ export default function UserDashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
+  // Alert user if their waive was accepted, declined, or paid
+  useEffect(() => {
+    if (fines.length === 0) return;
+
+    // Get locally saved requested waives
+    const requestedWaives = JSON.parse(localStorage.getItem('requested_waives') || '[]');
+    if (requestedWaives.length === 0) return; // Nothing to check
+
+    let hasChanges = false;
+
+    requestedWaives.forEach((fineId) => {
+      const fine = fines.find((f) => f.id === fineId);
+      if (!fine) return;
+
+      // Wait a tiny bit to let the UI mount completely before firing the toast
+      setTimeout(() => {
+        if (fine.status === 'WAIVED') {
+          notify(`Your waive request for "${fine.book?.title}" was accepted!`, 'success');
+        } else if (fine.status === 'PAID') {
+          notify(`Your fine for "${fine.book?.title}" was marked as Paid.`, 'success');
+        } else if (fine.status === 'PENDING' && !fine.waiveRequested) {
+          notify(`Your waive request for "${fine.book?.title}" was declined by Admin.`, 'error');
+        }
+      }, 500); // 500ms delay
+
+      hasChanges = true;
+    });
+
+    if (hasChanges) {
+      localStorage.setItem('requested_waives', JSON.stringify([]));
+    }
+  }, [fines, notify]);
+
   // ---- Derived ----
-  // Include both BORROWED and OVERDUE statuses
   const activeBorrows = useMemo(
     () =>
       borrows
-        .filter((b) => b.status === 'BORROWED' || b.status === 'OVERDUE')
+        .filter((b) => b.status !== 'RETURNED') // Grab anything not returned
         .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate)), // earliest first
     [borrows]
   );
@@ -91,68 +124,37 @@ export default function UserDashboard() {
   // ---- Activity feed ----
   const activities = useMemo(() => {
     const list = [];
+    const userName = user?.name?.split(' ')[0] || 'You';
 
     borrows.forEach((b) => {
-      list.push({
-        type: 'borrow',
-        title: b.book?.title,
-        subtitle: 'Borrowed',
-        date: b.borrowDate,
-      });
+      list.push({ type: 'borrow', title: b.book?.title, subtitle: `${userName} borrowed`, date: b.borrowDate });
       if (b.status === 'RETURNED' && b.returnDate) {
-        list.push({
-          type: 'return',
-          title: b.book?.title,
-          subtitle: 'Returned',
-          date: b.returnDate,
-        });
+        list.push({ type: 'return', title: b.book?.title, subtitle: `${userName} returned`, date: b.returnDate });
       }
     });
-
+    
     fines.forEach((f) => {
-      list.push({
-        type: 'fine_issued',
-        title: f.book?.title,
-        subtitle: `Fine issued · ${formatCurrency(f.amount)}`,
-        date: f.issuedDate,
-      });
+      list.push({ type: 'fine_issued', title: f.book?.title, subtitle: `Fine issued - ${formatCurrency(f.amount)}`, date: f.issuedDate });
+      
       if (f.status === 'PAID' && f.paidDate) {
-        list.push({
-          type: 'fine_paid',
-          title: f.book?.title,
-          subtitle: `Paid ${formatCurrency(f.amount)}`,
-          date: f.paidDate,
-        });
+        list.push({ type: 'fine_paid', title: f.book?.title, subtitle: `${userName} paid ${formatCurrency(f.amount)}`, date: f.paidDate });
       }
+      
       if (f.status === 'WAIVED') {
-        list.push({
-          type: 'fine_waived',
-          title: f.book?.title,
-          subtitle: `Waived ${formatCurrency(f.amount)}`,
-          date: f.issuedDate,
-        });
+        list.push({ type: 'fine_waived', title: f.book?.title, subtitle: `Waived by Admin`, date: f.paidDate || f.issuedDate });
       }
+      
       if (f.waiveRequested) {
-        list.push({
-          type: 'waive_request',
-          title: f.book?.title,
-          subtitle: 'Waive requested',
-          date: f.issuedDate,
-        });
+        list.push({ type: 'waive_request', title: f.book?.title, subtitle: `${userName} requested waive`, date: f.issuedDate });
       }
     });
-
+    
     wishlist.forEach((w) => {
-      list.push({
-        type: 'wishlist_add',
-        title: w.bookTitle,
-        subtitle: 'Added to wishlist',
-        date: w.addedAt,
-      });
+      list.push({ type: 'wishlist_add', title: w.bookTitle, subtitle: `${userName} wishlisted`, date: w.addedAt });
     });
-
-    return list.sort((a, b) => new Date(b.date) - new Date(a.date));
-  }, [borrows, fines, wishlist]);
+    
+    return list;
+  }, [borrows, fines, wishlist, user]);
 
   const myMostBorrowed = useMemo(() => {
     const counts = new Map();

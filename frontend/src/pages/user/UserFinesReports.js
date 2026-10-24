@@ -175,16 +175,32 @@ export default function UserFinesReports() {
   }, [fines]);
 
   const monthlyBorrowing = useMemo(() => {
-    const months = {};
+    const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const today = new Date();
+    const last6Months = [];
+
+    // Generate the last 6 months dynamically
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
+      last6Months.push({
+        label: monthNames[d.getMonth()],
+        monthIndex: d.getMonth(),
+        year: d.getFullYear(),
+        count: 0
+      });
+    }
+
+    // Count borrows for those months
     borrows.forEach((b) => {
       const d = new Date(b.borrowDate);
-      const key = d.toLocaleString('en-IN', { month: 'short' });
-      months[key] = (months[key] || 0) + 1;
+      const bMonth = d.getMonth();
+      const bYear = d.getFullYear();
+      
+      const slot = last6Months.find(m => m.monthIndex === bMonth && m.year === bYear);
+      if (slot) slot.count += 1;
     });
-    const order = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    return order
-      .filter((m) => months[m])
-      .map((m) => ({ month: m, count: months[m] }));
+
+    return last6Months.map(m => ({ month: m.label, count: m.count }));
   }, [borrows]);
 
   const fineOverview = useMemo(() => {
@@ -298,6 +314,14 @@ export default function UserFinesReports() {
       setFines((prev) =>
         prev.map((f) => (f.id === updated.id ? { ...f, ...updated } : f))
       );
+      
+      // Save to localStorage so we know it was requested
+      const requested = JSON.parse(localStorage.getItem('requested_waives') || '[]');
+      if (!requested.includes(fine.id)) {
+        requested.push(fine.id);
+        localStorage.setItem('requested_waives', JSON.stringify(requested));
+      }
+      
       notify('Waive request sent to admin', 'info');
       setModalFine(null);
     } catch (e) {

@@ -18,10 +18,18 @@ import {
   SummaryCard,
   WishlistTable,
 } from '../../components';
-import { borrowApi, fineApi } from '../../api';
+import { borrowApi, fineApi, wishlistApi } from '../../api';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { formatCurrency, formatDate, isOverdue } from '../../utils/formatters';
+
+const STATUS_BADGE_CLASS = {
+  Borrowed: 'badge-info',
+  Overdue: 'badge-danger',
+  Returned: 'badge-success',
+  'Fine Paid': 'badge-muted',
+  'Fine Waived': 'badge-muted',
+};
 
 export default function UserMyBooks() {
   const { user } = useAuth();
@@ -31,6 +39,7 @@ export default function UserMyBooks() {
   const [error, setError] = useState('');
   const [borrows, setBorrows] = useState([]);
   const [fines, setFines] = useState([]);
+  const [wishlist, setWishlist] = useState([]);
 
   const [activeTab, setActiveTab] = useState('current');
   const [detailsBook, setDetailsBook] = useState(null);
@@ -46,12 +55,14 @@ export default function UserMyBooks() {
     setLoading(true);
     setError('');
     try {
-      const [b, f] = await Promise.all([
+      const [b, f, w] = await Promise.all([
         borrowApi.my(user.id),
         fineApi.my(user.id),
+        wishlistApi.my(user.id),
       ]);
       setBorrows(b);
       setFines(f);
+      setWishlist(w);
     } catch (e) {
       setError(e.message || 'Failed to load your books');
     } finally {
@@ -84,8 +95,9 @@ export default function UserMyBooks() {
     () =>
       borrows
         .filter((b) => b.status === 'RETURNED')
-        .sort((a, b) => new Date(b.returnDate) - new Date(a.returnDate)),
-    [borrows]
+        .sort((a, b) => new Date(b.returnDate) - new Date(a.returnDate))
+        .map((b) => ({ ...b, fine: fineByBorrow.get(b.id) })),
+    [borrows, fineByBorrow]
   );
 
   const overdue = current.filter((b) => isOverdue(b.dueDate));
@@ -99,7 +111,6 @@ export default function UserMyBooks() {
     const totalBorrowed = borrows.length;
     const currentCount = current.length;
 
-    // Use the `book` object from the backend to count categories
     const catCounts = {};
     borrows.forEach((b) => {
       const c = b.book?.category || b.bookCategory;
@@ -125,13 +136,10 @@ export default function UserMyBooks() {
       setReturnTarget(borrow);
       return;
     }
-    // Overdue ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ open fine modal
     setActing(true);
     try {
       let fine = borrow.fine;
       if (!fine) {
-        // If backend didn't auto-issue (edge case), fetch it.
-        // In normal flow, load() already grabbed it.
         await load();
         fine = fines.find(f => f.borrowId === borrow.id);
       }
@@ -139,7 +147,6 @@ export default function UserMyBooks() {
         setPendingReturn(borrow);
         setModalFine(fine);
       } else {
-        // Fallback if still no fine (shouldn't happen)
         notify(`Could not issue fine`, 'error');
       }
     } catch (e) {
@@ -171,15 +178,21 @@ export default function UserMyBooks() {
       setFines((prev) =>
         prev.map((f) => (f.id === paid.id ? { ...f, ...paid } : f))
       );
-      if (pendingReturn) {
-        await borrowApi.return(pendingReturn.id);
-        notify(`"${pendingReturn.book?.title}" returned & fine paid`, 'success');
+      
+      let borrowToReturn = pendingReturn;
+      if (!borrowToReturn) {
+        borrowToReturn = borrows.find((b) => b.id === fine.borrowId && b.status !== 'RETURNED');
+      }
+
+      if (borrowToReturn) {
+        await borrowApi.return(borrowToReturn.id);
+        notify(`"${borrowToReturn.book?.title}" returned & fine paid`, 'success');
         setPendingReturn(null);
-        await load();
       } else {
         notify(`Fine of ${formatCurrency(fine.amount)} paid`, 'success');
       }
       setModalFine(null);
+      await load();
     } catch (e) {
       notify(e.message || 'Payment failed', 'error');
     } finally {
@@ -195,6 +208,7 @@ export default function UserMyBooks() {
         prev.map((f) => (f.id === updated.id ? { ...f, ...updated } : f))
       );
       notify('Waive request sent to admin', 'info');
+      // Book stays out - admin decides
       setPendingReturn(null);
       setModalFine(null);
     } catch (e) {
@@ -247,6 +261,7 @@ export default function UserMyBooks() {
         />
       </div>
 
+      {/* TABS */}
       <div className="tabs">
         <button
           className={`tab ${activeTab === 'current' ? 'tab-active' : ''}`}
@@ -260,6 +275,7 @@ export default function UserMyBooks() {
           onClick={() => setActiveTab('wishlist')}
         >
           Wishlist
+          {wishlist.length > 0 && <span className="tab-count">{wishlist.length}</span>}
         </button>
         <button
           className={`tab ${activeTab === 'history' ? 'tab-active' : ''}`}
@@ -270,6 +286,7 @@ export default function UserMyBooks() {
         </button>
       </div>
 
+      {/* --- CURRENT BORROWS --- */}
       {activeTab === 'current' && (
         <>
           {current.length === 0 ? (
@@ -324,9 +341,7 @@ export default function UserMyBooks() {
                         </div>
                         <div>
                           <span className="detail-label">Due</span>
-                          <span className="detail-value">
-                            {formatDate(b.dueDate)}
-                          </span>
+                          <span className="detail-value">{formatDate(b.dueDate)}</span>
                         </div>
                       </div>
 
@@ -369,6 +384,7 @@ export default function UserMyBooks() {
         </>
       )}
 
+      {/* --- WISHLIST --- */}
       {activeTab === 'wishlist' && (
         <WishlistTable
           borrowedBookIds={borrowedBookIds}
@@ -376,6 +392,7 @@ export default function UserMyBooks() {
         />
       )}
 
+      {/* --- HISTORY (Updated to match Active Circulation Table) --- */}
       {activeTab === 'history' && (
         <>
           {history.length === 0 ? (
@@ -392,35 +409,58 @@ export default function UserMyBooks() {
                     <th style={{ width: 60 }}></th>
                     <th>Book</th>
                     <th style={{ width: 130 }}>Borrowed</th>
-                    <th style={{ width: 130 }}>Returned</th>
-                    <th style={{ width: 110 }}>Status</th>
+                    <th style={{ width: 130 }}>Due Date</th>
+                    <th style={{ width: 130 }}>Status</th>
+                    <th style={{ width: 100 }}>Fine</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {history.map((b) => (
-                    <tr key={b.id}>
-                      <td>
-                        <div className="wishlist-thumb">
-                          {b.book?.coverUrl ? (
-                            <img src={b.book.coverUrl} alt={b.book.title} />
-                          ) : (
-                            <div className="wishlist-thumb-fallback">
-                              <FiBookOpen size={16} />
-                            </div>
+                  {history.map((b) => {
+                    const isPaid = b.fine?.status === 'PAID';
+                    const isWaived = b.fine?.status === 'WAIVED';
+                    const statusText = isPaid ? 'Fine Paid' : isWaived ? 'Fine Waived' : 'Returned';
+                    const statusCls = STATUS_BADGE_CLASS[statusText] || 'badge-success';
+
+                    return (
+                      <tr key={b.id}>
+                        <td>
+                          <div className="wishlist-thumb">
+                            {b.book?.coverUrl ? (
+                              <img src={b.book.coverUrl} alt={b.book.title} />
+                            ) : (
+                              <div className="wishlist-thumb-fallback">
+                                <FiBookOpen size={16} />
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                        <td>
+                          <div className="cell-name">{b.book?.title}</div>
+                          <div className="cell-sub">{b.book?.author}</div>
+                        </td>
+                        <td className="text-muted-sm">{formatDate(b.borrowDate)}</td>
+                        <td className="text-muted-sm">{formatDate(b.dueDate)}</td>
+                        <td>
+                          <span className={`badge-status ${statusCls}`}>{statusText}</span>
+                        </td>
+                        <td>
+                          {(isPaid || isWaived) && b.fine && (
+                            <button
+                              className="btn-ghost d-inline-flex align-items-center gap-1"
+                              style={{ whiteSpace: 'nowrap' }}
+                              onClick={() => {
+                                setPendingReturn(null);
+                                setModalFine(b.fine);
+                              }}
+                              title="View fine"
+                            >
+                              <FiEye size={14} /> View fine
+                            </button>
                           )}
-                        </div>
-                      </td>
-                      <td>
-                        <div className="cell-name">{b.book?.title}</div>
-                        <div className="cell-sub">{b.book?.author}</div>
-                      </td>
-                      <td className="text-muted-sm">{formatDate(b.borrowDate)}</td>
-                      <td className="text-muted-sm">{formatDate(b.returnDate)}</td>
-                      <td>
-                        <span className="badge-status badge-success">Returned</span>
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

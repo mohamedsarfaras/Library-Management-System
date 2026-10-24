@@ -1,8 +1,6 @@
 import axios from 'axios';
 import { STORAGE_KEYS } from '../utils/constants';
 
-// Real backend. Mock APIs are gone after Phase 9 — everything now goes
-// through this client.
 export const API_BASE_URL = 'http://localhost:8080';
 
 export const client = axios.create({
@@ -17,21 +15,43 @@ client.interceptors.request.use((config) => {
   return config;
 });
 
-// Handle 401 globally: clear session and bounce to /signin.
-// Skip the redirect if we're already on an auth page — avoids a loop
-// when a bad login attempt 401s.
+// Handle global errors
 client.interceptors.response.use(
   (res) => res,
   (err) => {
-    if (err.response?.status === 401) {
-      localStorage.removeItem(STORAGE_KEYS.TOKEN);
-      localStorage.removeItem(STORAGE_KEYS.USER);
+    const status = err.response?.status;
+    const backendMessage = err.response?.data?.message || err.response?.data?.error;
+    const isLoginRequest = err.config?.url?.includes('/api/auth/login');
 
-      const path = window.location.pathname;
-      if (path !== '/signin' && path !== '/signup') {
-        window.location.href = '/signin';
+    // 401: Unauthorized
+    if (status === 401) {
+      if (isLoginRequest) {
+        // If it's a login attempt, just show the credentials error
+        err.message = backendMessage || "Invalid email or password.";
+      } else {
+        // If it's a real session expiry
+        localStorage.removeItem(STORAGE_KEYS.TOKEN);
+        localStorage.removeItem(STORAGE_KEYS.USER);
+
+        const path = window.location.pathname;
+        if (path !== '/signin' && path !== '/signup') {
+          window.location.href = '/signin';
+        }
+        err.message = "Session expired. Please log in again.";
       }
+    } 
+    // 403: Forbidden
+    else if (status === 403) {
+      err.message = backendMessage || "You don't have permission to do this.";
+    } 
+    // 400 / 404 / 500: Use backend message if available
+    else if (backendMessage) {
+      err.message = backendMessage;
+    } 
+    else if (status === 500) {
+      err.message = "Server error. Please try again later.";
     }
+
     return Promise.reject(err);
   }
 );

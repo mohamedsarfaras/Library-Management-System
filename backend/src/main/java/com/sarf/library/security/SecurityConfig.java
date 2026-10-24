@@ -63,6 +63,7 @@ public class SecurityConfig {
 
                         // ===== Admin-only =====
                         .requestMatchers("/api/members/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/reports/most-borrowed").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/reports/categories").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/reports/me").authenticated()
                         .requestMatchers("/api/reports/**").hasRole("ADMIN")

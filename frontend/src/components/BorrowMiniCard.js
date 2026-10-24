@@ -3,7 +3,7 @@ import { formatDate, isOverdue } from '../utils/formatters';
 
 export default function BorrowMiniCard({ borrow, onClick }) {
   if (!borrow) return null;
-  const overdue = isOverdue(borrow.dueDate) && borrow.status === 'BORROWED';
+  const overdue = borrow.status === 'OVERDUE' || (isOverdue(borrow.dueDate) && borrow.status !== 'RETURNED');
 
   return (
     <button

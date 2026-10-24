@@ -134,6 +134,7 @@ export default function AdminFinesReports() {
     return () => window.removeEventListener('focus', load);
   }, []);
 
+
   const fineByBorrow = useMemo(() => {
     const m = new Map();
     fines.forEach((f) => m.set(f.borrowId, f));

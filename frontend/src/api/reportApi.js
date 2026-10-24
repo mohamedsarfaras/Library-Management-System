@@ -1,6 +1,7 @@
 import { client } from './client';
 import { borrowApi } from './borrowApi';
 import { isOverdue } from '../utils/formatters';
+import { bookApi } from './bookApi';
 
 const adaptDashboard = (data) => {
   return {
@@ -55,16 +56,32 @@ export const reportApi = {
 
   async monthlyBorrowing() {
     const borrows = await borrowApi.all();
-    const months = {};
+    const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const today = new Date();
+    const last6Months = [];
+
+    // Generate the last 6 months dynamically
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
+      last6Months.push({
+        label: monthNames[d.getMonth()],
+        monthIndex: d.getMonth(),
+        year: d.getFullYear(),
+        count: 0
+      });
+    }
+
+    // Count borrows for those months
     borrows.forEach((b) => {
       const d = new Date(b.borrowDate);
-      const key = d.toLocaleString('en-IN', { month: 'short' });
-      months[key] = (months[key] || 0) + 1;
+      const bMonth = d.getMonth();
+      const bYear = d.getFullYear();
+      
+      const slot = last6Months.find(m => m.monthIndex === bMonth && m.year === bYear);
+      if (slot) slot.count += 1;
     });
-    const order = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    return order
-      .filter((m) => months[m])
-      .map((m) => ({ month: m, count: months[m] }));
+
+    return last6Months.map(m => ({ month: m.label, count: m.count }));
   },
 
   async overdueStats() {
@@ -87,4 +104,30 @@ export const reportApi = {
 
     return { total: under3Days + under7Days + over7Days, under3Days, under7Days, over7Days };
   },
+    async trendingBooks() {
+    try {
+      // The backend already calculates most borrowed books.
+      // We just fetch it and grab the top 4.
+      const res = await client.get('/api/reports/most-borrowed');
+      const topBooks = res.data.slice(0, 4);
+
+      if (topBooks.length >= 4) {
+        // Fetch full book details to get covers and availability
+        const allBooks = await bookApi.getAll({ page: 1, size: 999 });
+        return topBooks.map(tb => {
+          const fullBook = allBooks.items.find(b => b.id === tb.bookId || b.title === tb.title);
+          return fullBook ? { ...fullBook, borrowCount: tb.borrowCount } : null;
+        }).filter(Boolean);
+      } else {
+        // Fallback if not enough data
+        const allBooks = await bookApi.getAll({ page: 1, size: 4 });
+        return allBooks.items;
+      }
+    } catch (e) {
+      // If unauthorized (user role), just show latest 4 books
+      const allBooks = await bookApi.getAll({ page: 1, size: 4 });
+      return allBooks.items;
+    }
+  }
 };
+

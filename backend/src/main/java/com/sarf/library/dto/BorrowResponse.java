@@ -23,4 +23,5 @@ public class BorrowResponse {
     private LocalDate dueDate;
     private LocalDate returnDate;
     private BorrowStatus status;
+    private String bookCoverUrl; // <--- ADD THIS
 }

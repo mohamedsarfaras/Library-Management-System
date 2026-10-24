@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect } from 'react';
 
 const NotificationContext = createContext(null);
 
@@ -7,6 +7,22 @@ let idCounter = 1;
 export function NotificationProvider({ children }) {
   const [notifications, setNotifications] = useState([]);
   const [toasts, setToasts] = useState([]);
+
+  // Clear notifications if the user logs out (token is removed)
+  useEffect(() => {
+    const handleStorageChange = () => {
+      if (!localStorage.getItem('lms_token')) {
+        setNotifications([]);
+        setToasts([]);
+      }
+    };
+    window.addEventListener('storage', handleStorageChange);
+    
+    // Also check on mount (in case of hard refresh after logout)
+    handleStorageChange();
+
+    return () => window.removeEventListener('storage', handleStorageChange);
+  }, []);
 
   const notify = useCallback((message, type = 'info') => {
     const id = idCounter++;

@@ -32,7 +32,9 @@ export default function HeartDropdown() {
 
   const goToWishlistPage = () => {
     setOpen(false);
-    navigate(user?.role === 'ADMIN' ? '/admin/books' : '/user/my-books');
+    const path = user?.role === 'ADMIN' ? '/admin/books' : '/user/my-books';
+    // Pass state so the page knows to open the Wishlist tab
+    navigate(path, { state: { openWishlistTab: true } });
   };
 
   return (

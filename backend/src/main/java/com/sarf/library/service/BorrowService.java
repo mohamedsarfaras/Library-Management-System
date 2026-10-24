@@ -181,6 +181,7 @@ public class BorrowService {
                 .bookTitle(b.getBook().getTitle())
                 .bookAuthor(b.getBook().getAuthor())
                 .bookCategory(b.getBook().getCategory()) // <--- FIXED
+                .bookCoverUrl(b.getBook().getCoverUrl()) // <--- ADD THIS
                 .userId(b.getUser().getId())
                 .userName(b.getUser().getName())
                 .userEmail(b.getUser().getEmail())

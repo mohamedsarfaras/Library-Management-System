@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import {
   FiBook,
   FiBookOpen,
   FiCheck,
   FiHeart,
   FiEye,
-  FiSearch,
   FiUser,
   FiTag,
   FiAlertTriangle,
@@ -33,6 +33,7 @@ const PAGE_SIZE = 6;
 export default function UserBooks() {
   const { notify } = useNotifications();
   const { user } = useAuth();
+  const location = useLocation();
   const {
     has: hasInWishlist,
     toggle: toggleWishlist,
@@ -112,11 +113,21 @@ export default function UserBooks() {
   };
 
   useEffect(() => {
-    reportApi.mostBorrowed().then(setTrending).catch(() => {});
+    reportApi.trendingBooks().then(setTrending).catch(() => {});
     fetchGlobalStats();
     fetchMyState();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
+
+  // Watch for Header Search click
+  useEffect(() => {
+    if (location.state?.openBookId) {
+      bookApi.getById(location.state.openBookId).then((b) => {
+        if (b) setDetailsBook(b); // Opens the modal
+      });
+      window.history.replaceState({}, document.title); // Clear state so it doesn't re-open on refresh
+    }
+  }, [location.state]);
 
   useEffect(() => {
     fetchBooks();
