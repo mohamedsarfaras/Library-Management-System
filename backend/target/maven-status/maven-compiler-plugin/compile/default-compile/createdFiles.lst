@@ -1,4 +1,5 @@
 com\sarf\library\service\ReportService.class
+com\sarf\library\dto\UpdateProfileRequest.class
 com\sarf\library\dto\MemberResponse.class
 com\sarf\library\service\FineService.class
 com\sarf\library\security\JwtUtil.class
@@ -6,6 +7,7 @@ com\sarf\library\entity\Wishlist.class
 com\sarf\library\security\JwtAuthFilter.class
 com\sarf\library\dto\WishlistResponse$WishlistResponseBuilder.class
 com\sarf\library\security\SecurityConfig.class
+com\sarf\library\AdminInitializer.class
 com\sarf\library\dto\BookResponse.class
 com\sarf\library\entity\Borrow$BorrowBuilder.class
 com\sarf\library\repository\WishlistRepository.class
@@ -49,6 +51,7 @@ com\sarf\library\entity\Fine$FineBuilder.class
 com\sarf\library\enums\Role.class
 com\sarf\library\dto\BookResponse$BookResponseBuilder.class
 com\sarf\library\dto\BorrowRequest.class
+com\sarf\library\dto\ChangePasswordRequest.class
 com\sarf\library\entity\User.class
 com\sarf\library\entity\Book.class
 com\sarf\library\controller\MemberController.class

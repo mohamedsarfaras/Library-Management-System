@@ -23,6 +23,7 @@ import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 import { useNotifications } from '../context/NotificationContext';
 import { ConfirmDialog, EmptyState } from '../components';
+import { authApi } from '../api/authApi';
 
 const USER_TABS = [
   { key: 'account', label: 'Account', icon: FiUser },
@@ -57,7 +58,7 @@ const MOCK_AUDIT = [
 ];
 
 export default function Settings() {
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, updateUser } = useAuth();
   const { settings, update, setNotification, reset } = useSettings();
   const { notify } = useNotifications();
 
@@ -114,10 +115,20 @@ export default function Settings() {
 
   const handleSaveAccount = async () => {
     if (!account.name.trim()) return notify('Name cannot be empty', 'error');
+    if (!account.phone.trim()) return notify('Phone cannot be empty', 'error');
     setSavingAccount(true);
-    await new Promise((r) => setTimeout(r, 400));
-    setSavingAccount(false);
-    notify('Account details saved', 'success');
+    try {
+      const updated = await authApi.updateProfile({
+        name: account.name.trim(),
+        phone: account.phone.trim(),
+      });
+      updateUser({ name: updated.name, phone: updated.phone });
+      notify('Account details saved', 'success');
+    } catch (err) {
+      notify(err.message || 'Failed to save account details', 'error');
+    } finally {
+      setSavingAccount(false);
+    }
   };
 
   const handleChangePassword = async () => {
@@ -129,10 +140,18 @@ export default function Settings() {
     if (pwd.new !== pwd.confirm)
       return setPwdError('New passwords do not match');
     setSavingPwd(true);
-    await new Promise((r) => setTimeout(r, 500));
-    setSavingPwd(false);
-    setPwd({ old: '', new: '', confirm: '' });
-    notify('Password updated (mock)', 'success');
+    try {
+      await authApi.changePassword({
+        oldPassword: pwd.old,
+        newPassword: pwd.new,
+      });
+      setPwd({ old: '', new: '', confirm: '' });
+      notify('Password updated', 'success');
+    } catch (err) {
+      setPwdError(err.message || 'Failed to update password');
+    } finally {
+      setSavingPwd(false);
+    }
   };
 
   const handleSaveConfig = async () => {
@@ -162,7 +181,7 @@ export default function Settings() {
     { value: 'system', label: 'System', icon: FiMonitor },
   ];
 
-    // Unique actor list for the filter dropdown
+  // Unique actor list for the filter dropdown
   const auditActors = Array.from(new Set(MOCK_AUDIT.map((a) => a.actor)));
 
   const filteredAudit = auditActor

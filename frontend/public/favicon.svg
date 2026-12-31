@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="LibraryMS">
+  <rect width="64" height="64" rx="14" fill="#1f2937"/>
+  <path d="M14 18c6-2 12-2 18 0v28c-6-2-12-2-18 0V18z" fill="#e5e7eb"/>
+  <path d="M50 18c-6-2-12-2-18 0v28c6-2 12-2 18 0V18z" fill="#f9fafb"/>
+  <path d="M32 18v28" stroke="#1f2937" stroke-width="2.5"/>
+  <path d="M36 10h8v14l-4-3-4 3V10z" fill="#f59e0b"/>
+</svg>

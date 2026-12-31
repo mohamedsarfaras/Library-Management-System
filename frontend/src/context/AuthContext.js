@@ -71,12 +71,24 @@ export function AuthProvider({ children }) {
     setUser(null);
   };
 
+  // Merge partial updates into the current user and persist.
+  // Used after profile save so the header/sidebar reflects the new name.
+  const updateUser = (patch) => {
+    setUser((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, ...patch };
+      localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(next));
+      return next;
+    });
+  };
+
   const value = {
     user,
     loading,
     login,
     register,
     logout,
+    updateUser,
     isAuthenticated: !!user,
     isAdmin: user?.role === 'ADMIN',
     isUser: user?.role === 'USER',

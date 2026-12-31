@@ -1,3 +1,4 @@
+C:\Users\moham\OneDrive\Desktop\Hejex\Projects\Library Management\backend\src\main\java\com\sarf\library\AdminInitializer.java
 C:\Users\moham\OneDrive\Desktop\Hejex\Projects\Library Management\backend\src\main\java\com\sarf\library\controller\AuthController.java
 C:\Users\moham\OneDrive\Desktop\Hejex\Projects\Library Management\backend\src\main\java\com\sarf\library\controller\BookController.java
 C:\Users\moham\OneDrive\Desktop\Hejex\Projects\Library Management\backend\src\main\java\com\sarf\library\controller\BorrowController.java
@@ -10,10 +11,12 @@ C:\Users\moham\OneDrive\Desktop\Hejex\Projects\Library Management\backend\src\ma
 C:\Users\moham\OneDrive\Desktop\Hejex\Projects\Library Management\backend\src\main\java\com\sarf\library\dto\BookResponse.java
 C:\Users\moham\OneDrive\Desktop\Hejex\Projects\Library Management\backend\src\main\java\com\sarf\library\dto\BorrowRequest.java
 C:\Users\moham\OneDrive\Desktop\Hejex\Projects\Library Management\backend\src\main\java\com\sarf\library\dto\BorrowResponse.java
+C:\Users\moham\OneDrive\Desktop\Hejex\Projects\Library Management\backend\src\main\java\com\sarf\library\dto\ChangePasswordRequest.java
 C:\Users\moham\OneDrive\Desktop\Hejex\Projects\Library Management\backend\src\main\java\com\sarf\library\dto\FineResponse.java
 C:\Users\moham\OneDrive\Desktop\Hejex\Projects\Library Management\backend\src\main\java\com\sarf\library\dto\LoginRequest.java
 C:\Users\moham\OneDrive\Desktop\Hejex\Projects\Library Management\backend\src\main\java\com\sarf\library\dto\MemberResponse.java
 C:\Users\moham\OneDrive\Desktop\Hejex\Projects\Library Management\backend\src\main\java\com\sarf\library\dto\RegisterRequest.java
+C:\Users\moham\OneDrive\Desktop\Hejex\Projects\Library Management\backend\src\main\java\com\sarf\library\dto\UpdateProfileRequest.java
 C:\Users\moham\OneDrive\Desktop\Hejex\Projects\Library Management\backend\src\main\java\com\sarf\library\dto\WishlistResponse.java
 C:\Users\moham\OneDrive\Desktop\Hejex\Projects\Library Management\backend\src\main\java\com\sarf\library\entity\Book.java
 C:\Users\moham\OneDrive\Desktop\Hejex\Projects\Library Management\backend\src\main\java\com\sarf\library\entity\Borrow.java
