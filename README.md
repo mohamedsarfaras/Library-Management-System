@@ -4,12 +4,14 @@
 
 **A full-stack library management system for members and admins**
 
-![Java]
-![Spring Boot](https://img.shields.io/badge/Spring_Boot-4-6DB33F?style=for-the-badge&logo=springboot&logoColor=white)
-![React](https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Neon-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)
-![Render](https://img.shields.io/badge/Backend-Render-000000?style=for-the-badge&logo=render&logoColor=white)
-![Live Link](https://librarymsv1.netlify.app/)
+<picture><img alt="Java" src="https://img.shields.io/badge/Java-21-orange?logo=openjdk&logoColor=white&style=for-the-badge"></picture>
+<picture><img alt="Spring Boot" src="https://img.shields.io/badge/Spring_Boot-4-6DB33F?logo=springboot&logoColor=white&style=for-the-badge"></picture>
+<picture><img alt="React" src="https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black&style=for-the-badge"></picture>
+<picture><img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-Neon-4169E1?logo=postgresql&logoColor=white&style=for-the-badge"></picture>
+<picture><img alt="Render" src="https://img.shields.io/badge/Backend-Render-000000?logo=render&logoColor=white&style=for-the-badge"></picture>
+<picture><img alt="Netlify" src="https://img.shields.io/badge/Frontend-Netlify-00C7B7?logo=netlify&logoColor=white&style=for-the-badge"></picture>
+
+<a href="https://librarymsv1.netlify.app/"><img alt="Live Demo" src="https://img.shields.io/badge/🚀_Live_Demo-Open_LibraryMS-4F46E5?style=for-the-badge"></a>
 
 [Features](#-features) • [Architecture](#-architecture) • [Rules](#-library-rules) • [Run locally](#-run-locally) • [Deploy](#-deploy-your-own) • [Roadmap](#-future-ideas)
 
@@ -166,6 +168,6 @@ If you find the project interesting, feel free to explore the live application a
 
 **Built with ☕ and a lot of debugging.**
 
-© 2026 LibraryMS
+**[Mohamed Sarfaras](https://github.com/mohamedsarfaras)**
 
 </div>
