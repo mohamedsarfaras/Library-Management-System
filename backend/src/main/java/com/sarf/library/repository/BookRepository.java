@@ -18,13 +18,13 @@ public interface BookRepository extends JpaRepository<Book, Long> {
     boolean existsByIsbn(String isbn);
 
     @Query("""
-        SELECT b FROM Book b
-        WHERE b.active = true
-          AND (:search IS NULL OR LOWER(b.title) LIKE LOWER(CONCAT('%', :search, '%'))
-                                OR LOWER(b.author) LIKE LOWER(CONCAT('%', :search, '%'))
-                                OR LOWER(b.isbn)   LIKE LOWER(CONCAT('%', :search, '%')))
-          AND (:category IS NULL OR b.category = :category)
-          AND (:availableOnly = false OR b.availableQty > 0)
+    SELECT b FROM Book b
+    WHERE b.active = true
+      AND (:search IS NULL OR LOWER(b.title) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%'))
+                            OR LOWER(b.author) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%'))
+                            OR LOWER(b.isbn)   LIKE LOWER(CONCAT('%', CAST(:search AS string), '%')))
+      AND (:category IS NULL OR b.category = :category)
+      AND (:availableOnly = false OR b.availableQty > 0)
     """)
     Page<Book> searchBooks(@Param("search") String search,
                            @Param("category") String category,
